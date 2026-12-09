@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
-# DAFTAR SKILL CLAUDE CODE (GLOBAL)
-# Lokasi pasang: ~/.claude/skills/<nama-skill>/
-# Pakai: jalankan skrip ini, atau salin perintah di bawah ke terminal
-# (baris non-perintah ditandai komentar #).
-# Skill baru terbaca setelah sesi Claude Code dimulai ulang.
+# CLAUDE CODE SKILLS (GLOBAL)
+# Install location: ~/.claude/skills/<nama-skill>/
+# Usage: run this script, or copy the commands below into a terminal
+# (non-command lines are marked as # comments).
+# New skills are picked up after restarting the Claude Code session.
 
 # ---------------------------------------------------------------
-# DAFTAR RINGKAS
+# SUMMARY
 # ---------------------------------------------------------------
 # 1. find-skills          https://github.com/vercel-labs/skills/blob/main/skills/find-skills/SKILL.md
 # 2. conventional-commit  https://github.com/github/awesome-copilot/blob/main/skills/conventional-commit/SKILL.md
 # 3. frontend-slides      https://github.com/zarazhangrui/frontend-slides.git
-# 4. MengTo/Skills        https://github.com/MengTo/Skills.git  (TIDAK global, hanya clone ke ~/Skills)
+# 4. MengTo/Skills        https://github.com/MengTo/Skills.git  (NOT global, only cloned to ~/Skills)
 
 set -euo pipefail
 SK="$HOME/.claude/skills"
@@ -43,10 +43,10 @@ cp -r "$TMP/fs/SKILL.md" "$TMP/fs/viewport-base.css" "$TMP/fs/html-template.md" 
 rm -rf "$TMP"
 
 # ---------------------------------------------------------------
-# 4. MengTo/Skills (BUKAN global: 277 skill, hanya simpan di ~/Skills)
-#    Per projek, salin skill yang dibutuhkan, contoh:
+# 4. MengTo/Skills (NOT global: 277 skills, only stored in ~/Skills)
+#    Per project, copy the skills you need, for example:
 #    mkdir -p .claude/skills && cp -r ~/Skills/agent-skills/web-design/landing-page .claude/skills/
-#    Kategori: 3d, codex, game-combat, game-development, illustration,
+#    Categories: 3d, codex, game-combat, game-development, illustration,
 #    mac-development, media, procedural-film, ui, video-editing, web-design, workflow
 # ---------------------------------------------------------------
 if [ ! -d "$HOME/Skills/.git" ]; then
