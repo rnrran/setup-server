@@ -1,0 +1,582 @@
+#!/usr/bin/env bash
+# setup-smb.sh - bagikan folder/disk lewat Samba (SMB) untuk macOS, aman via Tailscale
+# Jalankan sebagai root atau user biasa (otomatis memakai sudo).
+set -euo pipefail
+
+usage() {
+cat <<'EOF'
+setup-smb.sh - bagikan folder atau disk server lewat SMB (Samba) ke MacBook
+
+PENGGUNAAN
+  ./setup-smb.sh [opsi]            (sebagai root, atau user biasa: otomatis sudo)
+
+TANPA OPSI di terminal -> menu panah: pilih lokasi disk/folder, nama share,
+user, akses (Tailscale/LAN), baca-tulis atau baca saja. Bila sudah ada share
+yang dipasang skrip ini, menu awal menawarkan: buat baru, ubah/timpa salah satu
+(nilai lama jadi pilihan awal), atau hapus.
+
+OPSI
+  -h, --help          Tampilkan bantuan ini
+  --path DIR          Folder yang dibagikan (dibuat bila belum ada)
+  --name NAMA         Nama share di Finder (huruf/angka/_-, maks 32)
+  --user NAMA         User Linux yang boleh akses (boleh diulang). Harus sudah ada.
+  --access MODE       tailscale (default) | lan | both
+  --read-only         Share hanya-baca
+  --fix-perms         Terapkan grup/izin SECARA REKURSIF ke isi folder (default: hanya folder atas)
+  --replace-config    Izinkan mengganti smb.conf yang sudah punya share lain (dicadangkan)
+  --no-tui            Matikan menu panah
+  --dry-run           Tampilkan konfigurasi yang akan dibuat, tanpa mengubah apa pun
+  -y, --yes           Jangan tanya konfirmasi
+  --read-write        Paksa share baca-tulis (berguna bersama --edit)
+  --list              Daftar share yang sudah dipasang skrip ini (path, user, mode, akses)
+  --edit NAMA         Muat konfigurasi share NAMA yang ada lalu TIMPA (opsi lain menimpa nilai lama)
+  --remove NAMA       Hapus share NAMA dari konfigurasi (data TIDAK dihapus)
+  --status            Tampilkan share, pengguna Samba, dan port yang aktif
+
+CONTOH
+  ./setup-smb.sh
+  ./setup-smb.sh --path /mnt/data --name Data --user rnrran
+  ./setup-smb.sh --path /srv/samba/proyek --name Proyek --user budi --user siti --access both
+  ./setup-smb.sh --list
+  ./setup-smb.sh --edit Data --read-only -y      # timpa share Data jadi hanya-baca
+  ./setup-smb.sh --remove Data
+
+KEAMANAN (bawaan)
+  - Akses dibatasi ke rentang Tailscale (hosts allow); bila ufw aktif, port 445 hanya dibuka
+    pada tailscale0. Catatan: dengan Tailscale, Samba mendengarkan semua alamat (wildcard)
+    karena Samba tidak andal mengikat ke tailscale0; PASTIKAN ufw/firewall aktif.
+  - Tanpa guest/anonim; SMB3 minimum; enkripsi SMB diminta bila klien mendukung
+  - NetBIOS dan printer dimatikan
+  - Akun root TIDAK dibagikan lewat SMB (login SMB memakai user biasa)
+  - smb.conf lama dicadangkan; konfigurasi divalidasi (testparm) sebelum dipakai
+
+DI MAC
+  Finder -> Go -> Connect to Server (Cmd+K) -> smb://NAMA-ATAU-IP-TAILSCALE/NAMASHARE
+  Login dengan user Linux + password SAMBA (terpisah dari password login).
+EOF
+}
+
+ORIG_ARGS=("$@")
+SHARE_PATH=""; SHARE_NAME=""; USERS=(); ACCESS="tailscale"; RO=0; FIXPERMS=0
+REPLACE=0; NO_TUI=0; DRY=0; YES=0; REMOVE=""; STATUS=0; LIST=0; EDIT=""
+RO_SET=0; ACCESS_SET=0; PATH_FROM_EDIT=0; USERS_FROM_EDIT=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -h|--help) usage; exit 0 ;;
+    --path) shift; SHARE_PATH="${1:?--path butuh nilai}" ;;
+    --name) shift; SHARE_NAME="${1:?--name butuh nilai}" ;;
+    --user) shift; USERS+=("${1:?--user butuh nilai}") ;;
+    --access) shift; ACCESS="${1:?--access butuh nilai}"; ACCESS_SET=1 ;;
+    --read-only) RO=1; RO_SET=1 ;;
+    --read-write) RO=0; RO_SET=1 ;;
+    --fix-perms) FIXPERMS=1 ;;
+    --replace-config) REPLACE=1 ;;
+    --no-tui) NO_TUI=1 ;;
+    --dry-run) DRY=1 ;;
+    -y|--yes) YES=1 ;;
+    --remove) shift; REMOVE="${1:?--remove butuh nama share}" ;;
+    --status) STATUS=1 ;;
+    --list) LIST=1 ;;
+    --edit) shift; EDIT="${1:?--edit butuh nama share}" ;;
+    *) echo "Opsi tidak dikenal: $1"; echo; usage; exit 1 ;;
+  esac
+  shift
+done
+
+case "$ACCESS" in tailscale|lan|both) ;; *) echo "--access harus tailscale|lan|both"; exit 1 ;; esac
+if [ -n "$SHARE_NAME" ] && ! [[ "$SHARE_NAME" =~ ^[A-Za-z0-9_-]{1,32}$ ]]; then echo "--name hanya huruf/angka/_- (maks 32)"; exit 1; fi
+if [ -n "$REMOVE" ] && ! [[ "$REMOVE" =~ ^[A-Za-z0-9_-]{1,32}$ ]]; then echo "Nama share tidak valid"; exit 1; fi
+if [ -n "$EDIT" ] && ! [[ "$EDIT" =~ ^[A-Za-z0-9_-]{1,32}$ ]]; then echo "Nama share (--edit) tidak valid"; exit 1; fi
+for u in "${USERS[@]:-}"; do [ -z "$u" ] || [[ "$u" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || { echo "Nama user tidak valid: $u"; exit 1; }; done
+
+# ---- jadi root (kecuali --help sudah keluar di atas)
+if [ "$(id -u)" -ne 0 ] && [ "$DRY" = 0 ]; then
+  command -v sudo >/dev/null || { echo "Butuh root atau sudo."; exit 1; }
+  exec sudo -E bash "$0" ${ORIG_ARGS[@]+"${ORIG_ARGS[@]}"}
+fi
+
+say()  { printf '\033[1;32m==> %s\033[0m\n' "$*"; }
+warn() { printf '\033[1;33m!!  %s\033[0m\n' "$*"; }
+die()  { printf '\033[1;31mERR %s\033[0m\n' "$*" >&2; exit 1; }
+
+CONF="${SMB_CONF:-/etc/samba/smb.conf}"
+GLOBAL_BEGIN="# BEGIN managed-global (setup-smb.sh)"; GLOBAL_END="# END managed-global"
+SH_BEGIN() { echo "# BEGIN share $1 (setup-smb.sh)"; }
+SH_END()   { echo "# END share $1"; }
+
+# ---------------------------------------------------------------- status / remove
+if [ "$STATUS" = 1 ]; then
+  command -v smbd >/dev/null || die "Samba belum terpasang."
+  echo "== Share =="; testparm -s 2>/dev/null | grep -E '^\[' | grep -vE '^\[(global|printers|print\$)\]' || echo "(tidak ada)"
+  echo; echo "== Pengguna Samba =="; pdbedit -L 2>/dev/null || true
+  echo; echo "== Port =="; ss -ltnp 2>/dev/null | grep -E ':445\b' || echo "(445 tidak mendengarkan)"
+  echo; echo "== Layanan =="; systemctl is-active smbd 2>/dev/null || true
+  exit 0
+fi
+
+pyedit() {  # pyedit FILE BEGIN END [NEWBLOCKFILE|-]  -> hapus blok BEGIN..END, lalu tambahkan blok baru
+  python3 - "$@" <<'PY'
+import sys, re
+path, begin, end = sys.argv[1], sys.argv[2], sys.argv[3]
+new = open(sys.argv[4]).read() if len(sys.argv) > 4 and sys.argv[4] != "-" else ""
+txt = open(path).read() if __import__("os").path.exists(path) else ""
+pat = re.compile(re.escape(begin) + r".*?" + re.escape(end) + r"\n?", re.S)
+txt = pat.sub("", txt)
+txt = re.sub(r"\n{3,}", "\n\n", txt).strip("\n")
+if new:
+    txt = (txt + "\n\n" if txt else "") + new.rstrip("\n")
+open(path, "w").write(txt + "\n")
+PY
+}
+
+shares_tsv() {  # satu baris per share dikelola skrip: nama US path US read-only US users US force-user
+  python3 - "$CONF" <<'PY'
+import re, sys, os
+p = sys.argv[1]
+txt = open(p).read() if os.path.exists(p) else ""
+for m in re.finditer(r"# BEGIN share (\S+) \(setup-smb\.sh\)\n(.*?)# END share \1", txt, re.S):
+    body = m.group(2)
+    def g(k):
+        r = re.search(r"^[ \t]*" + k + r"[ \t]*=[ \t]*(.*?)[ \t]*$", body, re.M)
+        return r.group(1) if r else ""
+    print("\x1f".join([m.group(1), g("path"), g("read only"), g("valid users"), g("force user")]))
+PY
+}
+
+current_access() {  # tailscale | lan | both | (kosong bila blok global belum ada)
+  python3 - "$CONF" <<'PY'
+import re, sys, os
+p = sys.argv[1]
+txt = open(p).read() if os.path.exists(p) else ""
+m = re.search(r"# BEGIN managed-global.*?# END managed-global", txt, re.S)
+h = re.search(r"^[ \t]*hosts allow[ \t]*=[ \t]*(.*)$", m.group(0), re.M) if m else None
+if h:
+    t = h.group(1).split()
+    ts = any(x.startswith(("100.64.", "fd7a:")) for x in t)
+    lan = any(not x.startswith(("100.64.", "fd7a:")) and x not in ("127.0.0.1", "::1") for x in t)
+    print("both" if ts and lan else "tailscale" if ts else "lan" if lan else "")
+PY
+}
+
+list_shares() {
+  local n p ro u fu cnt=0 acc names o
+  acc=$(current_access)
+  echo "== Share yang dikelola skrip ini =="
+  printf '%-22s %-34s %-11s %s\n' NAMA PATH MODE USER
+  while IFS=$'\x1f' read -r n p ro u fu; do
+    [ -n "$n" ] || continue
+    cnt=$((cnt + 1))
+    printf '%-22s %-34s %-11s %s%s\n' "$n" "$p" "$([ "$ro" = yes ] && echo baca || echo baca-tulis)" "$u" "${fu:+ (force user $fu)}"
+  done < <(shares_tsv)
+  [ "$cnt" -gt 0 ] || echo "(belum ada)"
+  echo "Akses (berlaku untuk semua share): ${acc:-belum diatur}"
+  if command -v testparm >/dev/null; then
+    names=$(shares_tsv | cut -d$'\x1f' -f1)
+    while read -r o; do
+      o="${o#[}"; o="${o%]}"
+      [ -n "$o" ] || continue
+      grep -qxF "$o" <<<"$names" || echo "Share lain (bukan dari skrip ini; tidak bisa diubah di sini): $o"
+    done < <(testparm -s 2>/dev/null | grep -E '^\[' | grep -vE '^\[(global|printers|print\$)\]' || true)
+  fi
+  if [ "$cnt" -gt 0 ]; then
+    echo
+    echo "Timpa/ubah : sudo $0 --edit NAMA [opsi]   (atau jalankan tanpa opsi untuk menu)"
+    echo "Hapus      : sudo $0 --remove NAMA"
+  fi
+}
+
+remove_share() {
+  local name="$1"
+  [ -f "$CONF" ] || die "$CONF tidak ada."
+  grep -qF "$(SH_BEGIN "$name")" "$CONF" || die "Share '$name' tidak dikelola skrip ini (atau tidak ada)."
+  cp -p "$CONF" "$CONF.bak.$(date +%F-%H%M%S)"
+  pyedit "$CONF" "$(SH_BEGIN "$name")" "$(SH_END "$name")"
+  testparm -s >/dev/null 2>&1 || die "Konfigurasi hasil tidak valid; cadangan ada di $CONF.bak.*"
+  systemctl reload smbd 2>/dev/null || systemctl restart smbd
+  say "Share '$name' dihapus dari konfigurasi. Data di disk tidak disentuh."
+}
+
+if [ "$LIST" = 1 ]; then list_shares; exit 0; fi
+if [ -n "$REMOVE" ]; then remove_share "$REMOVE"; exit 0; fi
+
+# ================================================================ TUI
+TUI=0; MENU_SEL=0
+if [ "$NO_TUI" = 0 ] && [ "$YES" = 0 ] && [ -t 0 ] && [ -t 1 ]; then TUI=1; fi
+trap 'printf "\033[?25h"' EXIT
+
+menu() {  # menu "Judul" indeks_awal item... -> MENU_SEL ; return 1 bila batal
+  local title="$1" sel="$2"; shift 2
+  local -a items=("$@"); local n=${#items[@]} i key rest
+  if ! [ "$sel" -ge 0 ] 2>/dev/null || [ "$sel" -ge "$n" ]; then sel=0; fi
+  printf '\n\033[1m%s\033[0m\n\033[2m(↑/↓ pilih, Enter konfirmasi, q batal)\033[0m\n' "$title"
+  printf '\033[?25l'
+  while true; do
+    for i in "${!items[@]}"; do
+      if [ "$i" -eq "$sel" ]; then printf '\033[2K\033[7m ❯ %s \033[0m\n' "${items[$i]}"
+      else printf '\033[2K    %s\n' "${items[$i]}"; fi
+    done
+    IFS= read -rsn1 key || key=q
+    if [ "$key" = $'\e' ]; then rest=""; IFS= read -rsn2 -t 0.05 rest || true; key="$key$rest"; fi
+    case "$key" in
+      $'\e[A'|k) sel=$(( (sel - 1 + n) % n )) ;;
+      $'\e[B'|j) sel=$(( (sel + 1) % n )) ;;
+      '') break ;;
+      q|Q|$'\e') printf '\033[?25h'; return 1 ;;
+      [1-9]) if [ "$key" -le "$n" ]; then sel=$((key - 1)); fi ;;
+    esac
+    printf '\033[%dA' "$n"
+  done
+  printf '\033[?25h'
+  MENU_SEL=$sel
+}
+
+prompt_valid() {  # prompt_valid VAR "Label" default validator
+  local var="$1" label="$2" def="$3" fn="$4" val
+  while true; do
+    read -rp "$label${def:+ [$def]}: " val
+    val="${val:-$def}"
+    if [ -n "$val" ] && "$fn" "$val"; then printf -v "$var" '%s' "$val"; return 0; fi
+    warn "Nilai tidak valid, coba lagi."
+  done
+}
+v_name() { [[ "$1" =~ ^[A-Za-z0-9_-]{1,32}$ ]]; }
+v_path() { [[ "$1" = /* ]]; }
+
+local_users() {
+  getent passwd | awk -F: '$3>=1000 && $3<60000 && $7 !~ /(nologin|false)$/ {print $1}' | sort
+}
+fs_of() { findmnt -no FSTYPE -T "$1" 2>/dev/null | head -n1; }
+no_posix_fs() { case "$(fs_of "$1")" in ntfs|ntfs3|fuseblk|exfat|vfat|msdos) return 0 ;; *) return 1 ;; esac; }
+
+# ---------------------------------------------------------------- menu awal (share yang sudah ada)
+if [ "$TUI" = 1 ] && [ "${#ORIG_ARGS[@]}" -eq 0 ] && [ -z "$EDIT" ]; then
+  mapfile -t _rows < <(shares_tsv)
+  if [ "${#_rows[@]}" -gt 0 ]; then
+    _names=(); _items=("Buat share baru")
+    for _r in "${_rows[@]}"; do
+      IFS=$'\x1f' read -r _n _p _ro _u _fu <<<"$_r"
+      _names+=("$_n")
+      _items+=("$(printf 'Ubah/timpa: %-18s %-30s %s, %s' "$_n" "$_p" "$_u" "$([ "$_ro" = yes ] && echo baca || echo baca-tulis)")")
+    done
+    _items+=("Hapus sebuah share...")
+    menu "Sudah ada ${#_names[@]} share dari skrip ini. Apa yang ingin dilakukan?" 0 "${_items[@]}" || { echo "Dibatalkan."; exit 1; }
+    if [ "$MENU_SEL" -ge 1 ] && [ "$MENU_SEL" -le "${#_names[@]}" ]; then
+      EDIT="${_names[$((MENU_SEL - 1))]}"
+    elif [ "$MENU_SEL" -gt "${#_names[@]}" ]; then
+      menu "Hapus share mana? (data di disk tidak dihapus)" 0 "${_names[@]}" || { echo "Dibatalkan."; exit 1; }
+      _del="${_names[$MENU_SEL]}"
+      menu "Hapus '$_del' dari konfigurasi?" 1 "Ya, hapus" "Batal" || { echo "Dibatalkan."; exit 1; }
+      [ "$MENU_SEL" = 0 ] || { echo "Dibatalkan."; exit 1; }
+      remove_share "$_del"; exit 0
+    fi
+  fi
+fi
+
+# ---------------------------------------------------------------- --edit: muat nilai lama
+if [ -n "$EDIT" ]; then
+  _found=0
+  while IFS=$'\x1f' read -r _n _p _ro _u _fu; do
+    [ "$_n" = "$EDIT" ] || continue
+    _found=1
+    { [ -z "$SHARE_NAME" ] || [ "$SHARE_NAME" = "$EDIT" ]; } || die "--name ($SHARE_NAME) berbeda dari --edit ($EDIT). Mengganti nama = buat share baru lalu --remove yang lama."
+    SHARE_NAME="$EDIT"
+    if [ -z "$SHARE_PATH" ]; then SHARE_PATH="$_p"; PATH_FROM_EDIT=1; fi
+    if [ "${#USERS[@]}" -eq 0 ]; then read -ra USERS <<<"$_u"; USERS_FROM_EDIT=1; fi
+    if [ "$RO_SET" = 0 ]; then if [ "$_ro" = yes ]; then RO=1; else RO=0; fi; fi
+  done < <(shares_tsv)
+  [ "$_found" = 1 ] || die "Share '$EDIT' tidak ditemukan. Lihat daftar: $0 --list"
+  if [ "$ACCESS_SET" = 0 ]; then _a=$(current_access); [ -z "$_a" ] || ACCESS="$_a"; fi
+  say "Mengubah/menimpa share '$EDIT' (nilai lama dimuat; opsi yang Anda beri menimpa nilai lama)"
+fi
+
+# ---------------------------------------------------------------- 1. Lokasi
+if [ "$PATH_FROM_EDIT" = 1 ] && [ "$TUI" = 1 ]; then
+  menu "1/5  Lokasi share '$SHARE_NAME'" 0 "Tetap: $SHARE_PATH" "Pilih lokasi lain..." || { echo "Dibatalkan."; exit 1; }
+  [ "$MENU_SEL" = 0 ] || SHARE_PATH=""
+fi
+if [ -z "$SHARE_PATH" ] && [ "$TUI" = 1 ]; then
+  paths=(); labels=()
+  while read -r target fstype size avail source; do
+    case "$target" in /|/boot|/boot/*|/snap/*|/var/lib/docker*|/run/*|/sys/*|/proc/*) continue ;; esac
+    paths+=("$target")
+    labels+=("$(printf '%-24s %-8s total %-7s sisa %-7s %s' "$target" "$fstype" "$size" "$avail" "$source")")
+  done < <(findmnt -rn -t ext4,ext3,xfs,btrfs,f2fs,ntfs,ntfs3,fuseblk,exfat,vfat -o TARGET,FSTYPE,SIZE,AVAIL,SOURCE 2>/dev/null)
+  paths+=("::new"); labels+=("Folder baru di disk sistem: /srv/samba/<nama>")
+  paths+=("::manual"); labels+=("Isi path manual...")
+
+  # Petunjuk untuk partisi yang belum ter-mount
+  unm=$(lsblk -rno NAME,FSTYPE,MOUNTPOINT,SIZE 2>/dev/null | awk 'NF==3 && $2 ~ /^(ext[234]|xfs|btrfs|ntfs|exfat|f2fs)$/ {print "/dev/"$1" ("$2", "$3")"}' || true)
+  if [ -n "$unm" ]; then
+    warn "Partisi belum ter-mount: $(echo "$unm" | paste -sd' ' -)"
+    warn "Mount dulu (mis. mount /dev/sdb1 /mnt/data) dan tambahkan ke /etc/fstab dengan UUID + opsi nofail."
+  fi
+  menu "1/5  Pilih disk/folder yang dibagikan" 0 "${labels[@]}" || { echo "Dibatalkan."; exit 1; }
+  choice="${paths[$MENU_SEL]}"
+  case "$choice" in
+    ::new)    prompt_valid _fn "Nama folder" "${SHARE_NAME:-Shared}" v_name; SHARE_PATH="/srv/samba/$_fn"; [ -n "$SHARE_NAME" ] || SHARE_NAME="$_fn" ;;
+    ::manual) prompt_valid SHARE_PATH "Path absolut" "" v_path ;;
+    *)        SHARE_PATH="$choice" ;;
+  esac
+fi
+[ -n "$SHARE_PATH" ] || die "Path kosong. Pakai --path /mnt/data."
+SHARE_PATH="${SHARE_PATH%/}"
+[[ "$SHARE_PATH" = /* ]] || die "--path harus absolut."
+case "$SHARE_PATH" in
+  ""|/etc|/etc/*|/proc|/proc/*|/sys|/sys/*|/dev|/dev/*|/boot|/boot/*|/root|/root/*|/usr|/usr/*|/bin|/sbin|/lib*|/var/lib/samba*)
+    die "Menolak membagikan '$SHARE_PATH' (lokasi sistem/sensitif)." ;;
+esac
+[ "$SHARE_PATH" = "/home" ] && warn "Membagikan seluruh /home membuka folder semua user. Pertimbangkan subfolder."
+
+# ---------------------------------------------------------------- 2. Nama
+if [ -z "$SHARE_NAME" ]; then
+  def_name=$(printf '%s' "$(basename "$SHARE_PATH")" | tr -c 'A-Za-z0-9_-' '_' | cut -c1-32)
+  if [ "$TUI" = 1 ]; then
+    printf '\n\033[1m2/5  Nama share\033[0m \033[2m(tampil di Finder)\033[0m\n'
+    prompt_valid SHARE_NAME "Nama" "${def_name:-Shared}" v_name
+  else
+    SHARE_NAME="${def_name:-Shared}"
+  fi
+fi
+
+# ---------------------------------------------------------------- 3. User
+if [ "$USERS_FROM_EDIT" = 1 ] && [ "$TUI" = 1 ]; then
+  mapfile -t cand < <(local_users)
+  menu "3/5  User yang boleh mengakses '$SHARE_NAME'" 0 "Tetap: ${USERS[*]}" "${cand[@]}" || { echo "Dibatalkan."; exit 1; }
+  if [ "$MENU_SEL" -gt 0 ]; then USERS=("${cand[$((MENU_SEL - 1))]}"); fi
+fi
+if [ "${#USERS[@]}" -eq 0 ]; then
+  mapfile -t cand < <(local_users)
+  [ "${#cand[@]}" -gt 0 ] || die "Tidak ada user biasa (uid>=1000). Buat dulu: adduser NAMA. Root sengaja tidak dipakai untuk SMB."
+  if [ "$TUI" = 1 ]; then
+    menu "3/5  Pilih user yang boleh mengakses share" 0 "${cand[@]}" || { echo "Dibatalkan."; exit 1; }
+    USERS=("${cand[$MENU_SEL]}")
+  elif [ -n "${SUDO_USER:-}" ] && id "$SUDO_USER" >/dev/null 2>&1 && [ "$SUDO_USER" != root ]; then
+    USERS=("$SUDO_USER")
+  else
+    USERS=("${cand[0]}")
+  fi
+fi
+for u in "${USERS[@]}"; do
+  [ "$u" != root ] || die "Akun root tidak boleh dipakai untuk SMB. Gunakan user biasa."
+  id "$u" >/dev/null 2>&1 || die "User '$u' tidak ada di sistem."
+done
+
+# ---------------------------------------------------------------- 4. Akses + mode
+if [ "$TUI" = 1 ]; then
+  def_acc=0; case "$ACCESS" in lan) def_acc=1 ;; both) def_acc=2 ;; esac
+  menu "4/5  Siapa yang boleh menjangkau share ini? (berlaku untuk SEMUA share)" "$def_acc" \
+    "Hanya lewat Tailscale (disarankan; dibatasi hosts allow, aktifkan ufw untuk lapis kedua)" \
+    "Hanya jaringan lokal (LAN)" \
+    "Tailscale dan LAN" || { echo "Dibatalkan."; exit 1; }
+  case "$MENU_SEL" in 0) ACCESS=tailscale ;; 1) ACCESS=lan ;; 2) ACCESS=both ;; esac
+  if [ "$RO_SET" = 0 ]; then
+    menu "     Mode share" "$RO" "Baca dan tulis" "Hanya baca" || { echo "Dibatalkan."; exit 1; }
+    RO=$MENU_SEL
+  fi
+fi
+
+# ---------------------------------------------------------------- konfigurasi yang akan dibuat
+LAN_IF=$(ip -4 route show default 2>/dev/null | awk '{for(i=1;i<NF;i++) if($i=="dev"){print $(i+1); exit}}' || true)
+LAN_CIDR=""
+if [ -n "$LAN_IF" ]; then
+  LAN_CIDR=$(python3 - "$(ip -4 -o addr show dev "$LAN_IF" scope global 2>/dev/null | awk '{print $4; exit}')" <<'PY' 2>/dev/null || true
+import ipaddress, sys
+try: print(ipaddress.ip_interface(sys.argv[1]).network)
+except Exception: pass
+PY
+)
+fi
+
+IFACES="lo"; ALLOW="127.0.0.1"; BIND=yes
+if [ "$ACCESS" = tailscale ] || [ "$ACCESS" = both ]; then
+  # Samba sering TIDAK mau mendengarkan di tailscale0 (antarmuka point-to-point /32) bila
+  # dipilih lewat 'interfaces'. Jadi saat Tailscale dipakai: dengarkan semua alamat (wildcard)
+  # dan batasi lewat 'hosts allow' (+ ufw).
+  BIND=no
+  IFACES="$IFACES tailscale0"; ALLOW="$ALLOW 100.64.0.0/10 fd7a:115c:a1e0::/48"
+fi
+if [ "$ACCESS" = lan ] || [ "$ACCESS" = both ]; then
+  [ -n "$LAN_IF" ] && [ -n "$LAN_CIDR" ] || die "Tidak bisa mendeteksi LAN (antarmuka/subnet). Pakai --access tailscale."
+  IFACES="$IFACES $LAN_IF"; ALLOW="$ALLOW $LAN_CIDR"
+fi
+
+NOPOSIX=0; if [ -e "$SHARE_PATH" ] && no_posix_fs "$SHARE_PATH"; then NOPOSIX=1; fi
+FIRST_USER="${USERS[0]}"
+VALID_USERS="${USERS[*]}"
+
+BIND_LINES="   # dengarkan semua alamat; akses dibatasi oleh hosts allow (dan ufw)"
+if [ "$BIND" = yes ]; then BIND_LINES="   interfaces = $IFACES
+   bind interfaces only = yes"; fi
+
+GLOBAL_TXT="$GLOBAL_BEGIN
+[global]
+   server role = standalone server
+   server string = %h
+   workgroup = WORKGROUP
+   security = user
+   map to guest = never
+   restrict anonymous = 2
+   server min protocol = SMB3
+   server smb encrypt = desired
+   smb ports = 445
+   disable netbios = yes
+$BIND_LINES
+   hosts allow = $ALLOW
+   hosts deny = ALL
+   load printers = no
+   printing = bsd
+   printcap name = /dev/null
+   disable spoolss = yes
+   log file = /var/log/samba/log.%m
+   max log size = 1000
+   # kompatibilitas macOS
+   vfs objects = catia fruit streams_xattr
+   fruit:metadata = stream
+   fruit:model = MacSamba
+   fruit:posix_rename = yes
+   fruit:veto_appledouble = no
+   fruit:nfs_aces = no
+   fruit:wipe_intentionally_left_blank_rfork = yes
+   fruit:delete_empty_adfiles = yes
+$GLOBAL_END"
+
+SHARE_TXT="$(SH_BEGIN "$SHARE_NAME")
+[$SHARE_NAME]
+   path = $SHARE_PATH
+   browseable = yes
+   read only = $([ "$RO" = 1 ] && echo yes || echo no)
+   valid users = $VALID_USERS
+   force group = sambashare
+   create mask = 0664
+   directory mask = 2775$([ "$NOPOSIX" = 1 ] && printf '\n   force user = %s' "$FIRST_USER" || true)
+$(SH_END "$SHARE_NAME")"
+
+# Ringkasan
+EXIST_NAMES=$(shares_tsv | cut -d$'\x1f' -f1 || true)
+OTHERS=$(grep -vxF "$SHARE_NAME" <<<"$EXIST_NAMES" | paste -sd' ' - || true)
+if grep -qxF "$SHARE_NAME" <<<"$EXIST_NAMES"; then ACTION="MENIMPA share yang sudah ada"; else ACTION="share baru"; fi
+echo
+echo "Aksi      : $ACTION"
+echo "Share     : $SHARE_NAME  ->  $SHARE_PATH$([ "$NOPOSIX" = 1 ] && echo "  (filesystem tanpa izin Unix: pakai force user)")"
+echo "User      : $VALID_USERS"
+echo "Akses     : $ACCESS  (hosts allow: $ALLOW | bind interfaces only: $BIND)"
+echo "Mode      : $([ "$RO" = 1 ] && echo 'hanya baca' || echo 'baca + tulis')"
+[ -z "$OTHERS" ] || echo "Catatan   : blok [global] (termasuk akses) berlaku juga untuk share lain: $OTHERS"
+if [ "$DRY" = 1 ]; then
+  echo; echo "---- blok konfigurasi (dry-run) ----"; echo "$GLOBAL_TXT"; echo; echo "$SHARE_TXT"; echo "------------------------------------"
+  echo "(dry-run: tidak ada yang diubah)"; exit 0
+fi
+
+if [ "$YES" = 0 ]; then
+  [ -t 0 ] || die "Mode non-interaktif membutuhkan --yes."
+  if [ "$TUI" = 1 ]; then
+    menu "5/5  Terapkan?" 0 "Ya, terapkan" "Batal" || { echo "Dibatalkan."; exit 1; }
+    [ "$MENU_SEL" = 0 ] || { echo "Dibatalkan."; exit 1; }
+  else
+    read -rp "Terapkan? [y/N] " a; [ "${a:-n}" = y ] || { echo "Dibatalkan."; exit 1; }
+  fi
+fi
+
+# ---------------------------------------------------------------- pemasangan
+say "Memasang Samba"
+export DEBIAN_FRONTEND=noninteractive
+if ! command -v smbd >/dev/null; then
+  for i in 1 2 3; do
+    apt-get install -y --fix-missing samba && break
+    echo "apt gagal ($i/3), apt update lalu ulangi..."; apt-get update -y || true; sleep 3
+  done
+fi
+command -v smbd >/dev/null || die "Samba gagal terpasang."
+
+# Cegah menimpa share lain yang sudah ada
+if [ -f "$CONF" ] && ! grep -q "$GLOBAL_BEGIN" "$CONF"; then
+  others=$(testparm -s 2>/dev/null | grep -E '^\[' | grep -vE '^\[(global|printers|print\$)\]' || true)
+  if [ -n "$others" ] && [ "$REPLACE" = 0 ]; then
+    die "smb.conf sudah punya share lain ($(echo "$others" | paste -sd' ' -)). Tambahkan --replace-config untuk menggantinya (dicadangkan)."
+  fi
+fi
+
+say "Grup, folder, dan izin"
+groupadd -f sambashare
+for u in "${USERS[@]}"; do usermod -aG sambashare "$u"; done
+mkdir -p "$SHARE_PATH"
+if [ "$NOPOSIX" = 0 ]; then
+  chown "$FIRST_USER:sambashare" "$SHARE_PATH"
+  chmod 2775 "$SHARE_PATH"
+  if [ "$FIXPERMS" = 1 ]; then
+    warn "--fix-perms: mengubah grup/izin seluruh isi $SHARE_PATH"
+    chgrp -R sambashare "$SHARE_PATH"
+    find "$SHARE_PATH" -type d -exec chmod 2775 {} +
+    find "$SHARE_PATH" -type f -exec chmod g+rw {} +
+  fi
+else
+  warn "Filesystem '$(fs_of "$SHARE_PATH")' tidak mendukung izin Unix; akses lewat 'force user = $FIRST_USER'."
+fi
+
+say "Menulis konfigurasi"
+[ -f "$CONF" ] && cp -p "$CONF" "$CONF.bak.$(date +%F-%H%M%S)"
+TMP=$(mktemp -d); trap 'rm -rf "$TMP"; printf "\033[?25h"' EXIT
+cp -p "$CONF" "$TMP/new.conf" 2>/dev/null || : > "$TMP/new.conf"
+if ! grep -q "$GLOBAL_BEGIN" "$TMP/new.conf"; then
+  # pertama kali: mulai dari konfigurasi bersih (share lama sudah dicegah di atas)
+  : > "$TMP/new.conf"
+fi
+printf '%s\n' "$GLOBAL_TXT" > "$TMP/g.blk";  pyedit "$TMP/new.conf" "$GLOBAL_BEGIN" "$GLOBAL_END" "$TMP/g.blk"
+printf '%s\n' "$SHARE_TXT"  > "$TMP/s.blk";  pyedit "$TMP/new.conf" "$(SH_BEGIN "$SHARE_NAME")" "$(SH_END "$SHARE_NAME")" "$TMP/s.blk"
+testparm -s "$TMP/new.conf" >/dev/null 2>"$TMP/err" || { cat "$TMP/err"; die "Konfigurasi tidak valid; tidak ada yang diubah."; }
+install -m 644 "$TMP/new.conf" "$CONF"
+
+say "Akun Samba (password terpisah dari password login)"
+for u in "${USERS[@]}"; do
+  if pdbedit -L 2>/dev/null | cut -d: -f1 | grep -qx "$u"; then
+    echo "  $u: sudah punya akun Samba (ubah: smbpasswd $u)"
+  else
+    if [ -t 0 ]; then echo "  Atur password Samba untuk '$u':"; smbpasswd -a "$u"
+    else warn "$u belum punya akun Samba. Jalankan: sudo smbpasswd -a $u"; fi
+  fi
+done
+
+say "Menjalankan layanan"
+systemctl disable --now nmbd >/dev/null 2>&1 || true
+systemctl enable smbd >/dev/null 2>&1 || true
+systemctl restart smbd
+sleep 1
+systemctl is-active --quiet smbd || { journalctl -u smbd -n 20 --no-pager; die "smbd tidak berjalan."; }
+
+# Firewall: hanya bila ufw sudah aktif (tidak mengaktifkannya sendiri, agar SSH tidak terkunci)
+if command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q "Status: active"; then
+  say "ufw aktif: membuka port 445 sesuai akses"
+  if [ "$ACCESS" = tailscale ] || [ "$ACCESS" = both ]; then ufw allow in on tailscale0 to any port 445 proto tcp >/dev/null; fi
+  if [ "$ACCESS" = lan ] || [ "$ACCESS" = both ]; then ufw allow in on "$LAN_IF" from "$LAN_CIDR" to any port 445 proto tcp >/dev/null; fi
+else
+  warn "ufw tidak aktif; tidak ada aturan firewall yang diubah. Pembatas satu-satunya: 'hosts allow' di Samba."
+  if [ "$BIND" = no ]; then
+    warn "Port 445 mendengarkan di semua antarmuka. Disarankan aktifkan ufw (HATI-HATI agar SSH tidak terkunci):"
+    warn "  ufw allow OpenSSH && ufw allow in on tailscale0 to any port 445 proto tcp && ufw enable"
+  fi
+fi
+
+if [ "$ACCESS" != lan ] && ! ip link show tailscale0 >/dev/null 2>&1; then
+  warn "Antarmuka tailscale0 belum ada. Pasang/aktifkan Tailscale (tailscale up) lalu: sudo systemctl restart smbd"
+fi
+
+TS_IP=""; command -v tailscale >/dev/null && TS_IP=$(tailscale ip -4 2>/dev/null | head -n1 || true)
+if [ "$ACCESS" != lan ] && [ -n "$TS_IP" ]; then
+  if ss -ltn 2>/dev/null | grep -qE "(0\.0\.0\.0|\*|$TS_IP):445\b"; then
+    echo "Cek: smbd mendengarkan di alamat yang dapat dijangkau lewat Tailscale ($TS_IP). OK"
+  else
+    warn "smbd TIDAK mendengarkan di $TS_IP. Jalankan: ss -ltn | grep :445 ; testparm -s | grep -E 'interfaces|bind'"
+  fi
+fi
+HOST_SHOW="${TS_IP:-$(hostname)}"
+say "Selesai"
+cat <<EOF
+
+Di MacBook:  Finder -> Cmd+K -> smb://$HOST_SHOW/$SHARE_NAME
+Login        : user '$FIRST_USER' + password Samba
+Daftar share : sudo $0 --list
+Ubah/timpa   : sudo $0 --edit $SHARE_NAME
+Cek status   : sudo $0 --status
+Hapus share  : sudo $0 --remove $SHARE_NAME
+Catatan      : bila user baru ditambahkan ke grup 'sambashare', ia perlu login ulang agar grup berlaku.
+EOF
