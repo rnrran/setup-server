@@ -7,46 +7,46 @@ set -euo pipefail
 
 usage() {
 cat <<'EOF'
-dev-stack-setup.sh - siapkan server untuk proyek Laravel dan Node.js
+dev-stack-setup.sh - set up a server for Laravel and Node.js projects
 
-PENGGUNAAN
-  ./dev-stack-setup.sh [opsi]          (sebagai root atau user biasa dengan sudo)
+USAGE
+  ./dev-stack-setup.sh [options]          (as root, or as a regular user with sudo)
 
-OPSI
-  -h, --help          Tampilkan bantuan ini
-  --user NAMA         User target untuk nvm/Node dan grup docker.
-                      Default: user yang memanggil sudo (SUDO_USER), atau user saat ini.
-                      Jika dijalankan langsung sebagai root tanpa --user, nvm
-                      dipasang untuk root (kurang disarankan).
-  --create-user       Buat user target (tanpa password) bila belum ada
-  --db TIPE           Database lokal: none | mariadb | mysql | postgres
-                      (default: none; Laravel baru bisa pakai SQLite)
-  --redis             Pasang Redis (cache/queue Laravel)
-  --php VERSI         Pasang PHP versi tertentu, mis. 8.3 (Ubuntu, via PPA Ondrej Sury)
-                      Tanpa opsi ini dipakai PHP bawaan distro.
-  --node VERSI        Versi Node via nvm: angka (22), lts, latest, none
-                      Tanpa opsi ini akan ditanya secara interaktif.
-  --skip-docker       Lewati Docker
-  --skip-nginx        Lewati Nginx
+OPTIONS
+  -h, --help          Show this help
+  --user NAME         Target user for nvm/Node and the docker group.
+                      Default: the user who called sudo (SUDO_USER), or the current user.
+                      If run directly as root without --user, nvm is installed
+                      for root (not recommended).
+  --create-user       Create the target user (no password) if it does not exist
+  --db TYPE           Local database: none | mariadb | mysql | postgres
+                      (default: none; new Laravel projects can use SQLite)
+  --redis             Install Redis (Laravel cache/queue)
+  --php VERSION       Install a specific PHP version, e.g. 8.3 (Ubuntu, via the Ondrej Sury PPA)
+                      Without this option the distro's default PHP is used.
+  --node VERSION      Node version via nvm: a number (22), lts, latest, none
+                      Without this option you are asked interactively.
+  --skip-docker       Skip Docker
+  --skip-nginx        Skip Nginx
 
-CONTOH
-  sudo ./dev-stack-setup.sh --user budi --db postgres --redis --node 22
-  ./dev-stack-setup.sh --create-user --user dev --node lts        (sebagai root)
-  ./dev-stack-setup.sh --php 8.3 --db mariadb                     (user biasa + sudo)
+EXAMPLES
+  sudo ./dev-stack-setup.sh --user alice --db postgres --redis --node 22
+  ./dev-stack-setup.sh --create-user --user dev --node lts        (as root)
+  ./dev-stack-setup.sh --php 8.3 --db mariadb                     (regular user + sudo)
 
-YANG DIPASANG
-  Dasar    : git curl unzip build-essential supervisor jq
-  Docker   : Engine + Compose + Buildx (repo resmi, fallback ke docker.io)
-  Nginx    : web server (aktif, belum ada site)
-  PHP      : CLI + FPM + ekstensi umum Laravel
-  Composer : installer resmi dengan verifikasi hash (global)
-  Node     : nvm + Node pilihan Anda + corepack, dipasang untuk user target
+WHAT GETS INSTALLED
+  Base     : git curl unzip build-essential supervisor jq
+  Docker   : Engine + Compose + Buildx (official repo, falls back to docker.io)
+  Nginx    : web server (running, no sites configured yet)
+  PHP      : CLI + FPM + common Laravel extensions
+  Composer : official installer with hash verification (global)
+  Node     : nvm + the Node version you choose + corepack, installed for the target user
 
-CATATAN
-  - Lebih aman bekerja memakai user biasa, bukan root. Root hanya untuk setup awal.
-  - MySQL tidak ada di repo Debian; gunakan --db mariadb atau Docker.
-  - Anggota grup 'docker' setara root. Jangan tambahkan akun sembarangan.
-  - Setelah selesai: logout lalu login lagi sebagai user target.
+NOTES
+  - Working as a regular user is safer than root. Use root only for the initial setup.
+  - MySQL is not in the Debian repos; use --db mariadb or Docker.
+  - Members of the 'docker' group are effectively root. Do not add accounts carelessly.
+  - When done: log out and log in again as the target user.
 EOF
 }
 
