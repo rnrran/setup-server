@@ -8,43 +8,43 @@ set -euo pipefail
 
 usage() {
 cat <<'EOF'
-install-conda-system.sh - pasang Miniconda system-wide untuk semua user
+install-conda.sh - install Miniconda system-wide for all users
 
-PENGGUNAAN
-  sudo ./install-conda-system.sh [opsi]       (harus root)
+USAGE
+  sudo ./install-conda.sh [options]       (must be root)
 
-OPSI
-  -h, --help          Tampilkan bantuan ini
-  --prefix DIR        Lokasi pemasangan (default: /opt/miniconda3)
-  --sha256 HASH       Hash SHA-256 installer yang diharapkan (opsional; lihat bawah)
-  --forge             Pakai Miniforge (conda-forge) alih-alih Miniconda Anaconda
-  --admin USER        Tambahkan USER ke grup 'conda' (boleh mengubah base). Boleh diulang.
-  --no-default        Jangan jadikan 'python' conda sebagai default untuk user biasa
-  -u, --uninstall     Hapus integrasi shell (tidak menghapus folder conda)
+OPTIONS
+  -h, --help          Show this help
+  --prefix DIR        Install location (default: /opt/miniconda3)
+  --sha256 HASH       Expected SHA-256 of the installer (optional; see below)
+  --forge             Use Miniforge (conda-forge) instead of Anaconda's Miniconda
+  --admin USER        Add USER to the 'conda' group (may modify base). Can be repeated.
+  --no-default        Do not make conda's 'python' the default for regular users
+  -u, --uninstall     Remove the shell integration (does not delete the conda folder)
 
-VERIFIKASI HASH
-  Skrip mencoba mengambil hash resmi dari https://repo.anaconda.com/miniconda/
-  dan membandingkannya. Bila gagal, hash file ditampilkan dan Anda diminta
-  mencocokkannya manual (atau berikan --sha256 HASH).
+HASH VERIFICATION
+  The script tries to fetch the official hash from https://repo.anaconda.com/miniconda/
+  and compare it. If that fails, the file hash is printed and you are asked to
+  compare it manually (or pass --sha256 HASH).
 
-CONTOH
-  sudo ./install-conda-system.sh
-  sudo ./install-conda-system.sh --admin budi
-  sudo ./install-conda-system.sh --prefix /opt/conda --no-default
+EXAMPLES
+  sudo ./install-conda.sh
+  sudo ./install-conda.sh --admin alice
+  sudo ./install-conda.sh --prefix /opt/conda --no-default
 
-HASIL
-  - conda tersedia untuk semua user (/etc/profile.d/conda.sh)
-  - user biasa: shell interaktif otomatis 'conda activate base' (python = conda)
-  - root dan 'sudo': tetap memakai Python sistem (aman untuk apt/add-apt-repository)
-  - environment user disimpan di ~/.conda/envs, bukan di /opt
+RESULT
+  - conda is available to all users (/etc/profile.d/conda.sh)
+  - regular users: interactive shells automatically run 'conda activate base' (python = conda)
+  - root and 'sudo': keep using the system Python (safe for apt/add-apt-repository)
+  - user environments are stored in ~/.conda/envs, not in /opt
 
-CATATAN LISENSI
-  Mode batch (-b) berarti menyetujui EULA Anaconda. Baca ketentuannya di
-  https://www.anaconda.com/legal (ada ketentuan untuk pemakaian komersial
-  oleh organisasi besar). --forge memakai channel conda-forge tanpa itu.
+LICENSE NOTE
+  Batch mode (-b) means accepting the Anaconda EULA. Read the terms at
+  https://www.anaconda.com/legal (there are terms for commercial use
+  by large organizations). --forge uses the conda-forge channel without them.
 
-OPT-OUT PER USER
-  touch ~/.conda_no_default     # jangan aktifkan base otomatis untuk saya
+PER-USER OPT-OUT
+  touch ~/.conda_no_default     # do not auto-activate base for me
 EOF
 }
 
