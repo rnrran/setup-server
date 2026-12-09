@@ -52,19 +52,19 @@ PREFIX=/opt/miniconda3; FLAVOR=miniconda; SHA=""; ADMINS=(); DEFAULT=1; UNINSTAL
 while [ $# -gt 0 ]; do
   case "$1" in
     -h|--help) usage; exit 0 ;;
-    --prefix) shift; PREFIX="${1:?--prefix butuh nilai}" ;;
-    --sha256) shift; SHA="${1:?--sha256 butuh nilai}" ;;
+    --prefix) shift; PREFIX="${1:?--prefix needs a value}" ;;
+    --sha256) shift; SHA="${1:?--sha256 needs a value}" ;;
     --forge) FLAVOR=forge ;;
-    --admin) shift; ADMINS+=("${1:?--admin butuh nama user}") ;;
+    --admin) shift; ADMINS+=("${1:?--admin needs a user name}") ;;
     --no-default) DEFAULT=0 ;;
     -u|--uninstall) UNINSTALL=1 ;;
-    *) echo "Opsi tidak dikenal: $1"; echo; usage; exit 1 ;;
+    *) echo "Unknown option: $1"; echo; usage; exit 1 ;;
   esac
   shift
 done
 
-[ "$(id -u)" -eq 0 ] || { echo "Jalankan sebagai root: sudo $0 ..."; exit 1; }
-[[ "$PREFIX" = /* ]] || { echo "--prefix harus path absolut"; exit 1; }
+[ "$(id -u)" -eq 0 ] || { echo "Run as root: sudo $0 ..."; exit 1; }
+[[ "$PREFIX" = /* ]] || { echo "--prefix must be an absolute path"; exit 1; }
 log() { printf '\n\033[1;32m==> %s\033[0m\n' "$*"; }
 
 BASHRC_BEGIN="# >>> conda-system >>>"
@@ -73,17 +73,17 @@ BASHRC_END="# <<< conda-system <<<"
 if [ "$UNINSTALL" = 1 ]; then
   rm -f /etc/profile.d/conda.sh /etc/profile.d/conda-default.sh
   if [ -f /etc/bash.bashrc ]; then sed -i "/$BASHRC_BEGIN/,/$BASHRC_END/d" /etc/bash.bashrc; fi
-  echo "Integrasi shell dihapus. Folder $PREFIX tidak dihapus."; exit 0
+  echo "Shell integration removed. The folder $PREFIX was not deleted."; exit 0
 fi
 
 ARCH=$(uname -m)
-case "$ARCH" in x86_64|aarch64) ;; *) echo "Arsitektur $ARCH tidak didukung skrip ini"; exit 1 ;; esac
+case "$ARCH" in x86_64|aarch64) ;; *) echo "Architecture $ARCH is not supported by this script"; exit 1 ;; esac
 command -v curl >/dev/null || { apt-get update -y && apt-get install -y curl; }
 
 if [ -x "$PREFIX/bin/conda" ]; then
-  echo "conda sudah terpasang di $PREFIX."
-  echo "Jangan pasang ulang di atasnya. Untuk memperbarui: $PREFIX/bin/conda update -n base conda"
-  echo "Melewati unduhan/pemasangan; hanya menyegarkan konfigurasi dan integrasi shell."
+  echo "conda is already installed at $PREFIX."
+  echo "Do not install over it again. To update: $PREFIX/bin/conda update -n base conda"
+  echo "Skipping download/install; only refreshing the configuration and shell integration."
   SKIP_INSTALL=1
 else
   SKIP_INSTALL=0
@@ -93,7 +93,7 @@ fi
 if [ "$SKIP_INSTALL" = 0 ]; then
   TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT; cd "$TMP"
 
-  log "1/5 Unduh installer ($FLAVOR, $ARCH)"
+  log "1/5 Download installer ($FLAVOR, $ARCH)"
   if [ "$FLAVOR" = forge ]; then
     FILE="Miniforge3-Linux-${ARCH}.sh"
     URL="https://github.com/conda-forge/miniforge/releases/latest/download/$FILE"
@@ -101,7 +101,7 @@ if [ "$SKIP_INSTALL" = 0 ]; then
     FILE="Miniconda3-latest-Linux-${ARCH}.sh"
     URL="https://repo.anaconda.com/miniconda/$FILE"
   fi
-  curl -fsSL -o "$FILE" "$URL" || { echo "Gagal mengunduh: $URL"; exit 1; }
+  curl -fsSL -o "$FILE" "$URL" || { echo "Download failed: $URL"; exit 1; }
 
   ACTUAL=$(sha256sum "$FILE" | cut -d' ' -f1)
   EXPECTED="$SHA"
@@ -113,28 +113,28 @@ if [ "$SKIP_INSTALL" = 0 ]; then
 
   if [ -n "$EXPECTED" ]; then
     if [ "$EXPECTED" = "$ACTUAL" ]; then
-      echo "Hash cocok: $ACTUAL"
+      echo "Hash matches: $ACTUAL"
     else
-      printf 'Hash TIDAK cocok. Dibatalkan.\n  diharapkan: %s\n  didapat   : %s\n' "$EXPECTED" "$ACTUAL"; exit 1
+      printf 'Hash does NOT match. Aborted.\n  expected: %s\n  got     : %s\n' "$EXPECTED" "$ACTUAL"; exit 1
     fi
   elif [ -t 0 ]; then
-    echo "Hash resmi tidak bisa diambil otomatis."
-    echo "SHA-256 file terunduh: $ACTUAL"
-    echo "Cocokkan dengan daftar di https://repo.anaconda.com/miniconda/ (atau halaman rilis Miniforge) untuk $FILE"
-    read -rp "Cocok? [y/N] " ok
-    [ "${ok:-n}" = y ] || { echo "Dibatalkan."; exit 1; }
+    echo "Could not fetch the official hash automatically."
+    echo "SHA-256 of the downloaded file: $ACTUAL"
+    echo "Compare it with the list at https://repo.anaconda.com/miniconda/ (or the Miniforge release page) for $FILE"
+    read -rp "Match? [y/N] " ok
+    [ "${ok:-n}" = y ] || { echo "Cancelled."; exit 1; }
   else
-    echo "Hash resmi tidak bisa diambil dan mode non-interaktif. Berikan --sha256 HASH."; exit 1
+    echo "Could not fetch the official hash and running non-interactively. Provide --sha256 HASH."; exit 1
   fi
 
-  log "2/5 Pasang ke $PREFIX"
+  log "2/5 Install to $PREFIX"
   bash "$FILE" -b -p "$PREFIX"
 else
-  log "1-2/5 Dilewati (sudah terpasang)"
+  log "1-2/5 Skipped (already installed)"
 fi
 
 # -------------------------------------------------------- 3. System configuration
-log "3/5 Konfigurasi sistem (.condarc)"
+log "3/5 System configuration (.condarc)"
 cat > "$PREFIX/.condarc" <<EOF
 channels:
   - conda-forge
@@ -149,19 +149,19 @@ pkgs_dirs:
 EOF
 
 # ------------------------------------------------------------ 4. Permissions + group
-log "4/5 Izin: base hanya bisa diubah root/grup 'conda'"
+log "4/5 Permissions: base can only be modified by root/group 'conda'"
 groupadd -f conda
 chown -R root:conda "$PREFIX"
 chmod -R u+rwX,g+rwX,o+rX,o-w "$PREFIX"
 find "$PREFIX" -type d -exec chmod g+s {} +
 for u in "${ADMINS[@]:-}"; do
   [ -n "$u" ] || continue
-  if id "$u" >/dev/null 2>&1; then usermod -aG conda "$u"; echo "  + $u ke grup conda"
-  else echo "  ! user '$u' tidak ada, dilewati"; fi
+  if id "$u" >/dev/null 2>&1; then usermod -aG conda "$u"; echo "  + $u added to group conda"
+  else echo "  ! user '$u' does not exist, skipped"; fi
 done
 
 # ------------------------------------------------------------- 5. Shell integration
-log "5/5 Integrasi shell untuk semua user"
+log "5/5 Shell integration for all users"
 ln -sf "$PREFIX/etc/profile.d/conda.sh" /etc/profile.d/conda.sh
 
 cat > /etc/profile.d/conda-default.sh <<'EOF'
@@ -190,16 +190,16 @@ else
   fi
 fi
 
-log "Selesai"
+log "Done"
 "$PREFIX/bin/conda" --version
 "$PREFIX/bin/python" --version
 cat <<EOF
 
-Lokasi        : $PREFIX
-Admin conda   : grup 'conda' (tambah: usermod -aG conda USER)
-Untuk user    : logout/login, lalu:
+Location      : $PREFIX
+conda admins  : group 'conda' (add: usermod -aG conda USER)
+For users     : log out/in, then:
                   which python          # -> $PREFIX/bin/python
                   conda create -n autoflow python=3.12
                   conda activate autoflow
-Catatan       : root dan 'sudo' tetap memakai /usr/bin/python3 (sengaja).
+Note          : root and 'sudo' keep using /usr/bin/python3 (on purpose).
 EOF
