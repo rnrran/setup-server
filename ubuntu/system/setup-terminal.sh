@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# setup-terminal.sh - siapkan terminal server untuk kerja remote: zsh + tmux + helper sesi agent (ag)
-# Cocok dengan iTerm2 (tmux -CC: tiap window tmux jadi tab iTerm). Jalankan sebagai root atau user biasa (otomatis sudo).
+# setup-terminal.sh - set up the server terminal for remote work: zsh + tmux + agent session helper (ag)
+# Works with iTerm2 (tmux -CC: each tmux window becomes an iTerm tab). Run as root or a regular user (sudo is automatic).
 set -euo pipefail
 
 usage() {
@@ -131,7 +131,7 @@ if [ "$(id -u)" -ne 0 ] && [ "$DRY" = 0 ]; then
   exec sudo -E bash "$0" ${ORIG_ARGS[@]+"${ORIG_ARGS[@]}"}
 fi
 
-# ---------------------------------------------------------------- user tujuan
+# ---------------------------------------------------------------- target user
 if [ -z "$TARGET" ]; then
   if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ]; then TARGET="$SUDO_USER"
   elif [ "$(id -un)" != root ]; then TARGET="$(id -un)"
@@ -152,7 +152,7 @@ TUI=0
 if [ "$NO_TUI" = 0 ] && [ "$YES" = 0 ] && [ "$FEATURES_GIVEN" = 0 ] && [ -t 0 ] && [ -t 1 ]; then TUI=1; fi
 trap 'printf "\033[?25h"' EXIT
 
-checklist() {  # memakai C_LABEL[] dan C_ON[] ; return 1 bila batal
+checklist() {  # uses C_LABEL[] and C_ON[] ; returns 1 if cancelled
   local title="$1" n=${#C_LABEL[@]} sel=0 i key rest mark all
   printf '\n\033[1m%s\033[0m\n\033[2m(↑/↓ pindah, spasi pilih/lepas, a semua, Enter lanjut, q batal)\033[0m\n' "$title"
   printf '\033[?25l'
@@ -192,7 +192,7 @@ if [ "$TUI" = 1 ]; then
   F_FZF=${C_ON[0]}; F_CASE=${C_ON[1]}; F_SUGGEST=${C_ON[2]}; F_HIGHLIGHT=${C_ON[3]}
   F_ZOXIDE=${C_ON[4]}; F_TOOLS=${C_ON[5]}; F_PICKER=${C_ON[6]}; F_ZSHLOGIN=${C_ON[7]}
 fi
-# fitur yang bergantung pada fzf
+# features that depend on fzf
 if [ "$F_PICKER" = 1 ] && [ "$F_FZF" = 0 ]; then warn "picker butuh fzf: fzf ikut dipasang."; F_FZF=1; fi
 KEEP_SHELL=$((1 - F_ZSHLOGIN))
 
@@ -207,7 +207,7 @@ if [ "$YES" = 0 ] && [ "$DRY" = 0 ]; then
   read -rp "Lanjutkan? [y/N] " a; [ "${a:-n}" = y ] || { echo "Dibatalkan."; exit 1; }
 fi
 
-# ---------------------------------------------------------------- paket
+# ---------------------------------------------------------------- packages
 need=()
 for t in zsh tmux git curl; do command -v "$t" >/dev/null 2>&1 || need+=("$t"); done
 if [ "${#need[@]}" -gt 0 ]; then
@@ -222,7 +222,7 @@ else
   say "zsh, tmux, git, curl sudah terpasang"
 fi
 
-# paket opsional: dicoba satu per satu agar paket yang tidak ada tidak menggagalkan semuanya
+# optional packages: tried one by one so a missing package does not fail everything
 opt_pkgs=()
 [ "$F_FZF" = 1 ] && opt_pkgs+=(fzf)
 [ "$F_SUGGEST" = 1 ] && opt_pkgs+=(zsh-autosuggestions)
@@ -242,8 +242,8 @@ if [ "${#opt_pkgs[@]}" -gt 0 ]; then
   else warn "apt-get tidak ada; pasang manual: ${opt_pkgs[*]}"; fi
 fi
 
-# ---------------------------------------------------------------- penulis blok bertanda
-put_block() {  # put_block FILE NAME  (isi blok dari stdin) -> ganti/tambah blok BEGIN..END, cadangkan sekali
+# ---------------------------------------------------------------- marked block writer
+put_block() {  # put_block FILE NAME  (block content from stdin) -> replace/add a BEGIN..END block, back up once
   local f="$1" name="$2" body tmp
   body="$(cat)"
   if [ "$DRY" = 1 ]; then echo "    [dry-run] tulis blok '$name' ke $f"; return 0; fi
@@ -276,10 +276,10 @@ setw -g pane-base-index 1
 set -g renumber-windows on
 set -g set-titles on
 set -g set-titles-string "#S: #W"
-# window yang dinamai manual (ag) jangan diganti otomatis
+# do not auto-rename windows that were named manually (ag)
 set -g allow-rename off
 setw -g automatic-rename off
-# tandai window yang ada aktivitas/bel (mis. agent selesai atau meminta persetujuan)
+# flag windows with activity/bell (e.g. an agent finished or asks for approval)
 setw -g monitor-activity on
 setw -g monitor-bell on
 set -g visual-activity off
@@ -301,7 +301,7 @@ bind c new-window -c "#{pane_current_path}"
 EOF
 if [ "$F_PICKER" = 1 ]; then
   put_block "$THOME/.tmux.conf" tmux-picker <<'EOF'
-# Ctrl-b f : pemilih window dengan fzf (popup; di iTerm -CC pakai tab saja)
+# Ctrl-b f : window picker with fzf (popup; in iTerm -CC just use tabs)
 bind f display-popup -E -w 80% -h 60% "tmux list-windows -F '#I: #W  #{pane_current_path}' | fzf --reverse --prompt='window> ' | cut -d: -f1 | xargs -r tmux select-window -t"
 EOF
 fi
@@ -321,7 +321,7 @@ zstyle ':completion:*' menu select
 autoload -Uz vcs_info
 zstyle ':vcs_info:git:*' formats ' (%b)'
 precmd() { vcs_info; print -Pn "\e]1;%m: %~\a"; }
-# host berwarna jingga: jelas bahwa ini SERVER, bukan Mac
+# orange hostname: makes it obvious this is the SERVER, not the Mac
 PROMPT='%F{214}%n@%m%f %F{81}%~%f%F{245}${vcs_info_msg_0_}%f %# '
 alias ll='ls -lah --color=auto'
 alias ls='ls --color=auto'
@@ -332,7 +332,7 @@ bindkey -e
 EOF
 )"
 if [ "$F_CASE" = 1 ]; then ZRC+="
-# tab-completion tidak peduli huruf besar/kecil; cocok juga di tengah kata (doc -> Documents, p-a -> proyek-autoflow)
+# tab completion is case-insensitive; also matches mid-word (doc -> Documents, p-a -> proyek-autoflow)
 zstyle ':completion:*' matcher-list 'm:{a-zA-Z}={A-Za-z}' 'r:|[._-]=* r:|=*' 'l:|=* r:|=*'
 zstyle ':completion:*' list-colors \"\${(s.:.)LS_COLORS}\""; fi
 if [ "$F_TOOLS" = 1 ]; then ZRC+="
@@ -341,7 +341,7 @@ command -v batcat >/dev/null 2>&1 && alias bat=batcat"; fi
 if [ "$F_ZOXIDE" = 1 ]; then ZRC+="
 command -v zoxide >/dev/null 2>&1 && eval \"\$(zoxide init zsh)\""; fi
 if [ "$F_FZF" = 1 ]; then ZRC+="
-# fzf: Ctrl+R riwayat, Ctrl+T file, Alt+C folder
+# fzf: Ctrl+R history, Ctrl+T files, Alt+C directories
 if command -v fzf >/dev/null 2>&1; then
   if fzf --zsh >/dev/null 2>&1; then source <(fzf --zsh)
   else for _f in /usr/share/doc/fzf/examples/key-bindings.zsh /usr/share/doc/fzf/examples/completion.zsh /usr/share/fzf/key-bindings.zsh /usr/share/fzf/completion.zsh; do [ -r \"\$_f\" ] && source \"\$_f\"; done; fi
@@ -353,7 +353,7 @@ if command -v fzf >/dev/null 2>&1; then
     export FZF_ALT_C_COMMAND='fdfind --type d --hidden --follow --exclude .git'
   fi
 fi"
-  # cadangan bila fzf tidak menyediakan integrasi zsh (paket lama): Ctrl+R dengan fzf buatan sendiri
+  # fallback when fzf ships no zsh integration (old package): Ctrl+R with a hand-rolled fzf widget
   FZF_FALLBACK="$(cat <<'EOF'
 if command -v fzf >/dev/null 2>&1 && (( ! $+widgets[fzf-history-widget] )); then
   _hist_fzf() {
@@ -371,7 +371,7 @@ $FZF_FALLBACK"
 fi
 if [ "$F_SUGGEST" = 1 ]; then ZRC+="
 [ -r /usr/share/zsh-autosuggestions/zsh-autosuggestions.zsh ] && source /usr/share/zsh-autosuggestions/zsh-autosuggestions.zsh"; fi
-# harus paling akhir
+# must be last
 if [ "$F_HIGHLIGHT" = 1 ]; then ZRC+="
 [ -r /usr/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh ] && source /usr/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh"; fi
 printf '%s\n' "$ZRC" | put_block "$THOME/.zshrc" zshrc
@@ -381,7 +381,7 @@ say "~/.local/bin/ag"
 AG_TMP="$(mktemp)"
 cat > "$AG_TMP" <<'AGEOF'
 #!/usr/bin/env bash
-# ag - kelola sesi agent AI sebagai window tmux dalam sesi 'agents'
+# ag - manage AI agent sessions as tmux windows inside the 'agents' session
 S=agents
 usage() { cat <<'EOF'
 ag                      masuk/buat sesi tmux 'agents'
@@ -416,7 +416,7 @@ case "${1:-}" in
     name="$1"; cmd="${2:-}"; dir="${3:-$PWD}"
     [ -n "$cmd" ] || { usage; exit 1; }
     [ -d "$dir" ] || { echo "Folder tidak ada: $dir"; exit 1; }
-    # perintah dijalankan lalu shell dibiarkan terbuka agar keluaran terakhir tetap terbaca
+    # the command runs, then the shell is left open so the last output stays readable
     run="$cmd; exec \"\${SHELL:-bash}\""
     if have; then tmux new-window -t "$S:" -n "$name" -c "$dir" "$run"
     else tmux new-session -d -s "$S" -n "$name" -c "$dir" "$run"; fi
@@ -437,14 +437,14 @@ if [ "$F_TOOLS" = 1 ] && [ "$DRY" = 0 ]; then
   done
 fi
 
-# kepemilikan file yang ditulis root
+# ownership of files written by root
 if [ "$DRY" = 0 ]; then
   for f in .tmux.conf .zshrc .zshenv .tmux.conf.bak-setup-terminal .zshrc.bak-setup-terminal .zshenv.bak-setup-terminal; do
     [ -e "$THOME/$f" ] && chown "$TARGET:" "$THOME/$f" || true
   done
 fi
 
-# ---------------------------------------------------------------- shell login
+# ---------------------------------------------------------------- login shell
 if [ "$KEEP_SHELL" = 0 ]; then
   ZSH_BIN="$(command -v zsh || true)"
   if [ -z "$ZSH_BIN" ]; then warn "zsh tidak ditemukan; shell tidak diubah."
@@ -456,7 +456,7 @@ if [ "$KEEP_SHELL" = 0 ]; then
 fi
 
 if [ "$DRY" = 0 ] && command -v tmux >/dev/null; then
-  # validasi konfigurasi tmux pada server sementara, tanpa menyentuh sesi yang ada
+  # validate the tmux config on a temporary server, without touching existing sessions
   if ! tmux -L setup-terminal-check -f "$THOME/.tmux.conf" start-server \; kill-server 2>/tmp/tmux-check.err; then
     warn "tmux.conf menghasilkan peringatan: $(cat /tmp/tmux-check.err)"
   fi
