@@ -1,0 +1,98 @@
+# setup-server
+
+[English](README.md) | Bahasa Indonesia
+
+Kumpulan skrip setup server Ubuntu, dijalankan lewat satu skrip utama.
+
+> Catatan: komentar di skrip dan README utama memakai bahasa Inggris. Teks bantuan
+> dan pesan yang dicetak skrip saat berjalan saat ini masih berbahasa Indonesia.
+
+## Mulai cepat
+
+```bash
+git clone git@github.com:rnrran/setup-server.git
+cd setup-server
+./setup.sh
+```
+
+Jalankan sebagai user biasa (bukan root). Skrip yang butuh root dijalankan lewat `sudo` otomatis.
+
+## Cara pakai
+
+```bash
+./setup.sh                       # menu daftar centang: pilih setup apa saja
+./setup.sh help                  # manual lengkap
+./setup.sh list                  # daftar setup dan lokasi skripnya
+./setup.sh info <id>             # bantuan lengkap satu skrip
+./setup.sh <id> [argumen]        # jalankan satu setup, argumen diteruskan
+./setup.sh --only a,b,c [-y]     # beberapa setup tanpa menu
+./setup.sh --all                 # semua setup
+./setup.sh --dry-run ...         # hanya tampilkan perintah (opsi setup.sh ditulis sebelum id)
+```
+
+Tombol menu: panah atas/bawah pindah, spasi pilih atau lepas, `a` pilih semua, Enter lanjut, `q` batal.
+Setup yang dipilih dijalankan berurutan sesuai daftar, lalu muncul ringkasan berhasil dan gagal.
+Bila satu setup gagal, Anda ditanya mau lanjut atau berhenti (dilewati dengan `-y`).
+
+### Contoh
+
+```bash
+./setup.sh                                    # menu interaktif
+./setup.sh mirror --apply                     # satu setup, dengan argumen
+./setup.sh smb --path /mnt/data --name Data --user budi
+./setup.sh --only terminal,agents,skills -y   # beberapa setup sekaligus
+./setup.sh info dev-stack                     # lihat semua opsi dev-stack
+```
+
+## Daftar setup
+
+| id | Skrip | Root | Keterangan |
+|---|---|---|---|
+| `mirror` | `ubuntu/system/fastest-mirror.sh` | tidak | Ukur mirror Ubuntu Indonesia lalu pasang yang tercepat (menu memakai `--apply`) |
+| `static-ip` | `ubuntu/system/set-static-ip.sh` | ya | IPv4 statis lewat netplan, dengan rollback otomatis untuk sesi SSH |
+| `terminal` | `ubuntu/system/setup-terminal.sh` | tidak | zsh, tmux, dan helper sesi agent `ag` (cocok dengan iTerm2 `tmux -CC`) |
+| `smb` | `ubuntu/system/setup-smb.sh` | tidak | Bagikan folder/disk ke Mac lewat Samba, bawaannya dibatasi ke Tailscale |
+| `github-ssh` | `ubuntu/dev/github-ssh-setup.sh` | tidak | Buat key SSH ed25519 dan tautkan ke GitHub |
+| `dev-stack` | `ubuntu/dev/dev-stack-setup.sh` | tidak | Docker, Nginx, PHP, Composer, Node (proyek Laravel dan Node.js) |
+| `conda` | `ubuntu/dev/install-conda.sh` | ya | Miniconda system-wide untuk semua user |
+| `agents` | `ubuntu/dev/install-agents.sh` | tidak | Claude Code, Codex CLI, Antigravity CLI, OpenCode, Orca server |
+| `skills` | `ubuntu/dev/install-skills.sh` | tidak | Skill global Claude Code (find-skills, conventional-commit, frontend-slides) |
+
+"Root: tidak" berarti skrip naik ke `sudo` sendiri bila perlu.
+
+## Struktur proyek
+
+```
+setup-server/
+├── setup.sh                      skrip utama: menu, bantuan, pemanggil
+├── README.md                     dokumentasi Inggris (bawaan)
+├── README.id.md                  dokumentasi Indonesia
+├── ubuntu/
+│   ├── system/                   setup tingkat OS
+│   │   ├── fastest-mirror.sh     id: mirror
+│   │   ├── set-static-ip.sh      id: static-ip
+│   │   ├── setup-terminal.sh     id: terminal
+│   │   └── setup-smb.sh          id: smb
+│   └── dev/                      perkakas pengembangan
+│       ├── github-ssh-setup.sh   id: github-ssh
+│       ├── dev-stack-setup.sh    id: dev-stack
+│       ├── install-conda.sh      id: conda
+│       ├── install-agents.sh     id: agents
+│       └── install-skills.sh     id: skills
+└── mac/                          (kosong, disiapkan untuk skrip macOS)
+```
+
+Tiap skrip tetap bisa dijalankan sendiri, misalnya `./ubuntu/dev/install-agents.sh --help`.
+
+## Menambah skrip
+
+1. Taruh skrip di `ubuntu/system/` atau `ubuntu/dev/` dan beri izin eksekusi.
+2. Tambahkan satu baris di array `TASKS` pada `setup.sh`:
+   `id|lokasi relatif ke ubuntu/|perlu root (0/1)|argumen bawaan menu|label`
+
+## Catatan skill
+
+`install-skills.sh` memasang tiga skill secara global ke `~/.claude/skills/` dan meng-clone
+[MengTo/Skills](https://github.com/MengTo/Skills) ke `~/Skills` tanpa memasangnya
+(277 skill). Salin hanya yang dibutuhkan ke `.claude/skills/` pada proyek terkait.
+Mulai ulang sesi Claude Code setelah pemasangan.
