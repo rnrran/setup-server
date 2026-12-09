@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# fastest-mirror.sh - cari dan pasang mirror Ubuntu tercepat
+# fastest-mirror.sh - find and install the fastest Ubuntu mirror
 set -euo pipefail
 
 usage() {
