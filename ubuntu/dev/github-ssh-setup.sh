@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# github-ssh-setup.sh - buat key SSH ed25519 dan tautkan ke GitHub
+# github-ssh-setup.sh - create an ed25519 SSH key and link it to GitHub
 set -euo pipefail
 
 usage() {
@@ -44,7 +44,7 @@ command -v ssh-keygen >/dev/null || { echo "ssh-keygen tidak ada. Pasang: sudo a
 KEY="$HOME/.ssh/$NAME"
 mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh"
 
-# 1. Buat key
+# 1. Create the key
 if [ -f "$KEY" ] && [ "$FORCE" = 0 ]; then
   echo "Key sudah ada: $KEY (dipakai ulang). Gunakan --force untuk menimpa."
 else
@@ -54,7 +54,7 @@ else
 fi
 chmod 600 "$KEY"
 
-# 2. ssh-agent dan config
+# 2. ssh-agent and config
 eval "$(ssh-agent -s)" >/dev/null
 ssh-add "$KEY"
 
@@ -73,7 +73,7 @@ if ! grep -q "IdentityFile $KEY" "$CONF" 2>/dev/null; then
   echo "Ditambahkan ke $CONF"
 fi
 
-# 3. Arahan GitHub
+# 3. GitHub instructions
 echo
 echo "=================== PUBLIC KEY (salin seluruh baris ini) ==================="
 cat "$KEY.pub"
@@ -98,7 +98,7 @@ LANGKAH DI GITHUB (buka di browser laptop/Mac Anda):
 EOF
 read -rp "Tekan ENTER setelah key ditambahkan di GitHub..." _
 
-# 4. Tes
+# 4. Test
 echo "Menguji koneksi ke GitHub..."
 set +e
 out=$(ssh -o StrictHostKeyChecking=accept-new -T git@github.com 2>&1)
