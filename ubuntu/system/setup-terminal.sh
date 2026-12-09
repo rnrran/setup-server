@@ -299,6 +299,11 @@ bind | split-window -h -c "#{pane_current_path}"
 bind - split-window -v -c "#{pane_current_path}"
 bind c new-window -c "#{pane_current_path}"
 EOF
+# tmux always uses zsh for new windows/panes, regardless of the login shell (which only changes on next login)
+ZSH_PATH="$(command -v zsh || echo /usr/bin/zsh)"
+put_block "$THOME/.tmux.conf" tmux-shell <<TMUXSH
+set -g default-shell "$ZSH_PATH"
+TMUXSH
 if [ "$F_PICKER" = 1 ]; then
   put_block "$THOME/.tmux.conf" tmux-picker <<'EOF'
 # Ctrl-b f : window picker with fzf (popup; in iTerm -CC just use tabs)
