@@ -53,4 +53,4 @@ if [ ! -d "$HOME/Skills/.git" ]; then
   git clone -q https://github.com/MengTo/Skills.git "$HOME/Skills"
 fi
 
-echo "Selesai. Mulai ulang sesi Claude Code agar skill terbaca."
+echo "Done. Restart the Claude Code session so the skills are picked up."
