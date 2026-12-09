@@ -5,57 +5,57 @@ set -euo pipefail
 
 usage() {
 cat <<'EOF'
-setup-terminal.sh - zsh + tmux + helper 'ag' untuk sesi agent AI di server
+setup-terminal.sh - zsh + tmux + 'ag' helper for AI agent sessions on a server
 
-PENGGUNAAN
-  ./setup-terminal.sh [opsi]          (sebagai root, atau user biasa: otomatis sudo)
+USAGE
+  ./setup-terminal.sh [options]          (as root, or as a regular user: sudo is automatic)
 
-TANPA OPSI di terminal -> daftar centang fitur (panah, spasi = pilih, Enter = lanjut).
+WITHOUT OPTIONS in a terminal -> feature checklist (arrows, space = select, Enter = continue).
 
-APA YANG DIPASANG (untuk user tujuan)
-  - zsh, tmux, git, curl (apt) selalu; fitur lain dipilih di daftar centang
-  - ~/.tmux.conf   : mouse, riwayat 50.000 baris, warna penuh, nomor window mulai 1,
-                     tanda aktivitas/bel pada window (agent selesai/menunggu), status bar ringkas
-  - ~/.zshrc, ~/.zshenv : prompt dengan nama host berwarna (supaya tahu sedang di server),
-                     riwayat, completion, PATH ~/.local/bin (juga untuk 'ssh host perintah')
-  - ~/.local/bin/ag : helper sesi agent, satu window tmux per agent/proyek
-  Blok bertanda "BEGIN/END (setup-terminal.sh)": menjalankan ulang menimpa blok itu, isi lain file tidak disentuh.
-  File yang diubah dicadangkan sekali sebagai *.bak-setup-terminal.
+WHAT GETS INSTALLED (for the target user)
+  - zsh, tmux, git, curl (apt) always; other features are chosen in the checklist
+  - ~/.tmux.conf   : mouse, 50,000 lines of history, true color, windows numbered from 1,
+                     activity/bell flags on windows (agent finished/waiting), compact status bar
+  - ~/.zshrc, ~/.zshenv : prompt with a colored hostname (so you know you are on the server),
+                     history, completion, PATH ~/.local/bin (also for 'ssh host command')
+  - ~/.local/bin/ag : agent session helper, one tmux window per agent/project
+  Blocks are marked "BEGIN/END (setup-terminal.sh)": running again replaces that block, other file content is untouched.
+  Modified files are backed up once as *.bak-setup-terminal.
 
-FITUR (pilih lewat daftar centang, atau --features LIST)
-  fzf        Ctrl+R cari riwayat perintah dengan fzf (fuzzy, interaktif); Ctrl+T cari file; Alt+C pindah folder
-  case       Tab-completion tidak peduli huruf besar/kecil (cd doc<Tab> -> Documents) dan cocok sebagian kata
-  suggest    Saran perintah abu-abu dari riwayat saat mengetik (panah kanan menerima)
-  highlight  Pewarnaan sintaks: perintah salah berwarna merah sebelum dijalankan
-  zoxide     'z nama' lompat ke folder yang sering dikunjungi
-  tools      ripgrep (rg), fd, bat: alat cari/lihat file yang cepat (alias fd dan bat disediakan)
-  picker     tmux: Ctrl-b f = pemilih window dengan fzf; 'ag pick' dan 'ag new' (pilih agent + proyek lewat menu)
-  zshlogin   Jadikan zsh shell login (bash tetap bisa dipakai)
-  Bawaan semua aktif.
+FEATURES (pick in the checklist, or with --features LIST)
+  fzf        Ctrl+R fuzzy, interactive command history search with fzf; Ctrl+T find files; Alt+C change directory
+  case       Case-insensitive tab completion (cd doc<Tab> -> Documents) that also matches parts of words
+  suggest    Grey command suggestions from history while typing (right arrow accepts)
+  highlight  Syntax highlighting: invalid commands turn red before you run them
+  zoxide     'z name' jumps to frequently visited directories
+  tools      ripgrep (rg), fd, bat: fast file search/viewing tools (fd and bat aliases provided)
+  picker     tmux: Ctrl-b f = window picker with fzf; 'ag pick' and 'ag new' (choose agent + project from a menu)
+  zshlogin   Make zsh the login shell (bash remains usable)
+  All are enabled by default.
 
-OPSI
-  -h, --help        Tampilkan bantuan ini
-  --user NAMA       User tujuan (default: SUDO_USER, lalu user saat ini). Root hanya dengan --user root (eksplisit).
-  --features LIST   Fitur yang dipasang, pisah koma (mis. --features fzf,case,picker); melewati daftar centang
-  --no-tui          Matikan daftar centang (pakai semua fitur bawaan)
-  --keep-shell      Sama dengan melepas 'zshlogin'
-  --mac-snippet     Cetak konfigurasi sisi Mac (ssh config + fungsi zsh untuk iTerm) lalu keluar
-  --dry-run         Tampilkan langkah tanpa mengubah apa pun
-  -y, --yes         Jangan tanya konfirmasi
+OPTIONS
+  -h, --help        Show this help
+  --user NAME       Target user (default: SUDO_USER, then the current user). Root only with an explicit --user root.
+  --features LIST   Features to install, comma-separated (e.g. --features fzf,case,picker); skips the checklist
+  --no-tui          Disable the checklist (use all default features)
+  --keep-shell      Same as deselecting 'zshlogin'
+  --mac-snippet     Print the Mac-side configuration (ssh config + zsh function for iTerm), then exit
+  --dry-run         Show the steps without changing anything
+  -y, --yes         Do not ask for confirmation
 
-HELPER 'ag' (di server)
-  ag                      masuk/buat sesi tmux 'agents'
-  ag NAMA PERINTAH [DIR]  window baru bernama NAMA menjalankan PERINTAH di DIR (default: folder sekarang)
-                          contoh: ag autoflow-claude claude ~/proyek/AutoFlow
-                                  ag autoflow-codex  codex  ~/proyek/AutoFlow
-  ag ls                   daftar window: nomor, nama, folder, tanda aktivitas
-  ag new                  menu: pilih agent (claude/codex/agy/opencode) lalu proyek git -> window baru   (fitur picker)
-  ag pick                 pilih window dengan fzf                                                          (fitur picker)
-  ag go NAMA|NOMOR        pindah ke window itu
-  ag kill NAMA|NOMOR      tutup window itu
+THE 'ag' HELPER (on the server)
+  ag                      enter/create the 'agents' tmux session
+  ag NAME COMMAND [DIR]   new window named NAME running COMMAND in DIR (default: current folder)
+                          example: ag autoflow-claude claude ~/projects/AutoFlow
+                                   ag autoflow-codex  codex  ~/projects/AutoFlow
+  ag ls                   list windows: number, name, folder, activity flag
+  ag new                  menu: pick an agent (claude/codex/agy/opencode) then a git project -> new window   (picker feature)
+  ag pick                 pick a window with fzf                                                             (picker feature)
+  ag go NAME|NUMBER       switch to that window
+  ag kill NAME|NUMBER     close that window
 
-DI MAC (iTerm2)
-  ./setup-terminal.sh --mac-snippet   -> salin ke ~/.ssh/config dan ~/.zshrc di Mac, lalu ketik: jawa
+ON THE MAC (iTerm2)
+  ./setup-terminal.sh --mac-snippet   -> copy into ~/.ssh/config and ~/.zshrc on the Mac, then type: jawa
 EOF
 }
 
