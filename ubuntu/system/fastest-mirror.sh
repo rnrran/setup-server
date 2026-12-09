@@ -4,30 +4,30 @@ set -euo pipefail
 
 usage() {
 cat <<'EOF'
-fastest-mirror.sh - ukur mirror Ubuntu Indonesia, pilih yang tercepat
+fastest-mirror.sh - measure Indonesian Ubuntu mirrors and pick the fastest
 
-PENGGUNAAN
-  ./fastest-mirror.sh [opsi]
+USAGE
+  ./fastest-mirror.sh [options]
 
-OPSI
-  -h, --help        Tampilkan bantuan ini
-  -a, --apply       Pasang mirror tercepat ke apt lalu jalankan apt update
-  -l, --list        Tampilkan daftar mirror kandidat, lalu keluar
-  -t, --timeout N   Batas waktu per mirror dalam detik (default: 15)
-  -m, --mirror URL  Tambah mirror sendiri (boleh diulang)
-  -r, --restore     Kembalikan konfigurasi dari cadangan terbaru
+OPTIONS
+  -h, --help        Show this help
+  -a, --apply       Install the fastest mirror into apt, then run apt update
+  -l, --list        Show the candidate mirrors, then exit
+  -t, --timeout N   Timeout per mirror in seconds (default: 15)
+  -m, --mirror URL  Add your own mirror (can be repeated)
+  -r, --restore     Restore the configuration from the latest backup
 
-CONTOH
-  ./fastest-mirror.sh                    # hanya mengukur
-  ./fastest-mirror.sh --apply            # ukur lalu pasang
-  ./fastest-mirror.sh -t 8 -m https://mirror.contoh.id/ubuntu
+EXAMPLES
+  ./fastest-mirror.sh                    # measure only
+  ./fastest-mirror.sh --apply            # measure, then install
+  ./fastest-mirror.sh -t 8 -m https://mirror.example.id/ubuntu
   ./fastest-mirror.sh --restore
 
-CATATAN
-  - Tanpa --apply, skrip tidak mengubah apa pun.
-  - Cadangan disimpan sebagai <file>.bak.<tanggal>
-  - Hanya archive.ubuntu.com yang diganti; security.ubuntu.com tidak disentuh.
-  - Butuh: curl, bc, lsb-release (sudo apt install -y curl bc lsb-release)
+NOTES
+  - Without --apply, the script changes nothing.
+  - Backups are saved as <file>.bak.<date>
+  - Only archive.ubuntu.com is replaced; security.ubuntu.com is left alone.
+  - Requires: curl, bc, lsb-release (sudo apt install -y curl bc lsb-release)
 EOF
 }
 
