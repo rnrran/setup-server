@@ -48,15 +48,15 @@ while [ $# -gt 0 ]; do
     -a|--apply)   APPLY=1 ;;
     -l|--list)    LIST=1 ;;
     -r|--restore) RESTORE=1 ;;
-    -t|--timeout) shift; TIMEOUT="${1:?nilai timeout kosong}" ;;
-    -m|--mirror)  shift; MIRRORS+=("${1:?URL kosong}") ;;
-    *) echo "Opsi tidak dikenal: $1"; echo; usage; exit 1 ;;
+    -t|--timeout) shift; TIMEOUT="${1:?timeout value is empty}" ;;
+    -m|--mirror)  shift; MIRRORS+=("${1:?URL is empty}") ;;
+    *) echo "Unknown option: $1"; echo; usage; exit 1 ;;
   esac
   shift
 done
 
 for cmd in curl bc lsb_release; do
-  command -v "$cmd" >/dev/null || { echo "Butuh '$cmd'. Pasang: sudo apt install -y curl bc lsb-release"; exit 1; }
+  command -v "$cmd" >/dev/null || { echo "Requires '$cmd'. Install: sudo apt install -y curl bc lsb-release"; exit 1; }
 done
 
 FILE=/etc/apt/sources.list.d/ubuntu.sources
@@ -66,29 +66,29 @@ if [ "$LIST" = 1 ]; then printf '%s\n' "${MIRRORS[@]}"; exit 0; fi
 
 if [ "$RESTORE" = 1 ]; then
   bak=$(ls -1t "${FILE}".bak.* 2>/dev/null | head -n1 || true)
-  [ -n "$bak" ] || { echo "Tidak ada cadangan untuk $FILE"; exit 1; }
+  [ -n "$bak" ] || { echo "No backup found for $FILE"; exit 1; }
   sudo cp "$bak" "$FILE" && sudo apt update
-  echo "Dikembalikan dari $bak"; exit 0
+  echo "Restored from $bak"; exit 0
 fi
 
 CODENAME=$(lsb_release -cs)
 TEST_FILE="dists/${CODENAME}/main/binary-amd64/Packages.xz"
-echo "Rilis: $CODENAME | batas waktu: ${TIMEOUT}s"
+echo "Release: $CODENAME | timeout: ${TIMEOUT}s"
 
 best=""; best_t=999
 for m in "${MIRRORS[@]}"; do
   out=$(curl -fsSL -o /dev/null -m "$TIMEOUT" -w '%{time_total}' "$m/$TEST_FILE" 2>/dev/null) \
-    || { echo "SKIP  $m (tidak ada $CODENAME / gagal)"; continue; }
+    || { echo "SKIP  $m (no $CODENAME / failed)"; continue; }
   printf 'OK    %-45s %ss\n' "$m" "$out"
   if (( $(echo "$out < $best_t" | bc -l) )); then best_t=$out; best=$m; fi
 done
 
-[ -n "$best" ] || { echo "Tidak ada mirror yang cocok"; exit 1; }
-echo "==> Tercepat: $best (${best_t}s)"
+[ -n "$best" ] || { echo "No suitable mirror found"; exit 1; }
+echo "==> Fastest: $best (${best_t}s)"
 
-[ "$APPLY" = 1 ] || { echo "Jalankan lagi dengan --apply untuk memasang."; exit 0; }
+[ "$APPLY" = 1 ] || { echo "Run again with --apply to install."; exit 0; }
 
 sudo cp "$FILE" "${FILE}.bak.$(date +%F)"
 sudo sed -i -E "s#https?://([a-z]{2}\.)?archive\.ubuntu\.com/ubuntu/?#${best}/#g" "$FILE"
 sudo apt update
-echo "Selesai. Untuk membatalkan: ./fastest-mirror.sh --restore"
+echo "Done. To undo: ./fastest-mirror.sh --restore"
