@@ -63,10 +63,10 @@ RO_SET=0; ACCESS_SET=0; PATH_FROM_EDIT=0; USERS_FROM_EDIT=0
 while [ $# -gt 0 ]; do
   case "$1" in
     -h|--help) usage; exit 0 ;;
-    --path) shift; SHARE_PATH="${1:?--path butuh nilai}" ;;
-    --name) shift; SHARE_NAME="${1:?--name butuh nilai}" ;;
-    --user) shift; USERS+=("${1:?--user butuh nilai}") ;;
-    --access) shift; ACCESS="${1:?--access butuh nilai}"; ACCESS_SET=1 ;;
+    --path) shift; SHARE_PATH="${1:?--path needs a value}" ;;
+    --name) shift; SHARE_NAME="${1:?--name needs a value}" ;;
+    --user) shift; USERS+=("${1:?--user needs a value}") ;;
+    --access) shift; ACCESS="${1:?--access needs a value}"; ACCESS_SET=1 ;;
     --read-only) RO=1; RO_SET=1 ;;
     --read-write) RO=0; RO_SET=1 ;;
     --fix-perms) FIXPERMS=1 ;;
@@ -74,24 +74,24 @@ while [ $# -gt 0 ]; do
     --no-tui) NO_TUI=1 ;;
     --dry-run) DRY=1 ;;
     -y|--yes) YES=1 ;;
-    --remove) shift; REMOVE="${1:?--remove butuh nama share}" ;;
+    --remove) shift; REMOVE="${1:?--remove needs a share name}" ;;
     --status) STATUS=1 ;;
     --list) LIST=1 ;;
-    --edit) shift; EDIT="${1:?--edit butuh nama share}" ;;
-    *) echo "Opsi tidak dikenal: $1"; echo; usage; exit 1 ;;
+    --edit) shift; EDIT="${1:?--edit needs a share name}" ;;
+    *) echo "Unknown option: $1"; echo; usage; exit 1 ;;
   esac
   shift
 done
 
-case "$ACCESS" in tailscale|lan|both) ;; *) echo "--access harus tailscale|lan|both"; exit 1 ;; esac
-if [ -n "$SHARE_NAME" ] && ! [[ "$SHARE_NAME" =~ ^[A-Za-z0-9_-]{1,32}$ ]]; then echo "--name hanya huruf/angka/_- (maks 32)"; exit 1; fi
-if [ -n "$REMOVE" ] && ! [[ "$REMOVE" =~ ^[A-Za-z0-9_-]{1,32}$ ]]; then echo "Nama share tidak valid"; exit 1; fi
-if [ -n "$EDIT" ] && ! [[ "$EDIT" =~ ^[A-Za-z0-9_-]{1,32}$ ]]; then echo "Nama share (--edit) tidak valid"; exit 1; fi
-for u in "${USERS[@]:-}"; do [ -z "$u" ] || [[ "$u" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || { echo "Nama user tidak valid: $u"; exit 1; }; done
+case "$ACCESS" in tailscale|lan|both) ;; *) echo "--access must be tailscale|lan|both"; exit 1 ;; esac
+if [ -n "$SHARE_NAME" ] && ! [[ "$SHARE_NAME" =~ ^[A-Za-z0-9_-]{1,32}$ ]]; then echo "--name allows only letters/digits/_- (max 32)"; exit 1; fi
+if [ -n "$REMOVE" ] && ! [[ "$REMOVE" =~ ^[A-Za-z0-9_-]{1,32}$ ]]; then echo "Invalid share name"; exit 1; fi
+if [ -n "$EDIT" ] && ! [[ "$EDIT" =~ ^[A-Za-z0-9_-]{1,32}$ ]]; then echo "Invalid share name (--edit)"; exit 1; fi
+for u in "${USERS[@]:-}"; do [ -z "$u" ] || [[ "$u" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || { echo "Invalid user name: $u"; exit 1; }; done
 
 # ---- become root (--help has already exited above)
 if [ "$(id -u)" -ne 0 ] && [ "$DRY" = 0 ]; then
-  command -v sudo >/dev/null || { echo "Butuh root atau sudo."; exit 1; }
+  command -v sudo >/dev/null || { echo "Requires root or sudo."; exit 1; }
   exec sudo -E bash "$0" ${ORIG_ARGS[@]+"${ORIG_ARGS[@]}"}
 fi
 
@@ -106,11 +106,11 @@ SH_END()   { echo "# END share $1"; }
 
 # ---------------------------------------------------------------- status / remove
 if [ "$STATUS" = 1 ]; then
-  command -v smbd >/dev/null || die "Samba belum terpasang."
-  echo "== Share =="; testparm -s 2>/dev/null | grep -E '^\[' | grep -vE '^\[(global|printers|print\$)\]' || echo "(tidak ada)"
-  echo; echo "== Pengguna Samba =="; pdbedit -L 2>/dev/null || true
-  echo; echo "== Port =="; ss -ltnp 2>/dev/null | grep -E ':445\b' || echo "(445 tidak mendengarkan)"
-  echo; echo "== Layanan =="; systemctl is-active smbd 2>/dev/null || true
+  command -v smbd >/dev/null || die "Samba is not installed."
+  echo "== Share =="; testparm -s 2>/dev/null | grep -E '^\[' | grep -vE '^\[(global|printers|print\$)\]' || echo "(none)"
+  echo; echo "== Samba users =="; pdbedit -L 2>/dev/null || true
+  echo; echo "== Port =="; ss -ltnp 2>/dev/null | grep -E ':445\b' || echo "(445 is not listening)"
+  echo; echo "== Service =="; systemctl is-active smbd 2>/dev/null || true
   exit 0
 fi
 
@@ -129,7 +129,7 @@ open(path, "w").write(txt + "\n")
 PY
 }
 
-shares_tsv() {  # one line per share managed by this script: nama US path US read-only US users US force-user
+shares_tsv() {  # one line per share managed by this script: name US path US read-only US users US force-user
   python3 - "$CONF" <<'PY'
 import re, sys, os
 p = sys.argv[1]
@@ -161,39 +161,39 @@ PY
 list_shares() {
   local n p ro u fu cnt=0 acc names o
   acc=$(current_access)
-  echo "== Share yang dikelola skrip ini =="
-  printf '%-22s %-34s %-11s %s\n' NAMA PATH MODE USER
+  echo "== Shares managed by this script =="
+  printf '%-22s %-34s %-11s %s\n' NAME PATH MODE USER
   while IFS=$'\x1f' read -r n p ro u fu; do
     [ -n "$n" ] || continue
     cnt=$((cnt + 1))
-    printf '%-22s %-34s %-11s %s%s\n' "$n" "$p" "$([ "$ro" = yes ] && echo baca || echo baca-tulis)" "$u" "${fu:+ (force user $fu)}"
+    printf '%-22s %-34s %-11s %s%s\n' "$n" "$p" "$([ "$ro" = yes ] && echo read-only || echo read-write)" "$u" "${fu:+ (force user $fu)}"
   done < <(shares_tsv)
-  [ "$cnt" -gt 0 ] || echo "(belum ada)"
-  echo "Akses (berlaku untuk semua share): ${acc:-belum diatur}"
+  [ "$cnt" -gt 0 ] || echo "(none yet)"
+  echo "Access (applies to all shares): ${acc:-not set}"
   if command -v testparm >/dev/null; then
     names=$(shares_tsv | cut -d$'\x1f' -f1)
     while read -r o; do
       o="${o#[}"; o="${o%]}"
       [ -n "$o" ] || continue
-      grep -qxF "$o" <<<"$names" || echo "Share lain (bukan dari skrip ini; tidak bisa diubah di sini): $o"
+      grep -qxF "$o" <<<"$names" || echo "Other share (not from this script; cannot be changed here): $o"
     done < <(testparm -s 2>/dev/null | grep -E '^\[' | grep -vE '^\[(global|printers|print\$)\]' || true)
   fi
   if [ "$cnt" -gt 0 ]; then
     echo
-    echo "Timpa/ubah : sudo $0 --edit NAMA [opsi]   (atau jalankan tanpa opsi untuk menu)"
-    echo "Hapus      : sudo $0 --remove NAMA"
+    echo "Overwrite  : sudo $0 --edit NAME [options]   (or run without options for the menu)"
+    echo "Remove     : sudo $0 --remove NAME"
   fi
 }
 
 remove_share() {
   local name="$1"
-  [ -f "$CONF" ] || die "$CONF tidak ada."
-  grep -qF "$(SH_BEGIN "$name")" "$CONF" || die "Share '$name' tidak dikelola skrip ini (atau tidak ada)."
+  [ -f "$CONF" ] || die "$CONF does not exist."
+  grep -qF "$(SH_BEGIN "$name")" "$CONF" || die "Share '$name' is not managed by this script (or does not exist)."
   cp -p "$CONF" "$CONF.bak.$(date +%F-%H%M%S)"
   pyedit "$CONF" "$(SH_BEGIN "$name")" "$(SH_END "$name")"
-  testparm -s >/dev/null 2>&1 || die "Konfigurasi hasil tidak valid; cadangan ada di $CONF.bak.*"
+  testparm -s >/dev/null 2>&1 || die "The resulting configuration is invalid; the backup is at $CONF.bak.*"
   systemctl reload smbd 2>/dev/null || systemctl restart smbd
-  say "Share '$name' dihapus dari konfigurasi. Data di disk tidak disentuh."
+  say "Share '$name' removed from the configuration. Data on disk was not touched."
 }
 
 if [ "$LIST" = 1 ]; then list_shares; exit 0; fi
@@ -208,7 +208,7 @@ menu() {  # menu "Title" initial_index item... -> MENU_SEL ; returns 1 if cancel
   local title="$1" sel="$2"; shift 2
   local -a items=("$@"); local n=${#items[@]} i key rest
   if ! [ "$sel" -ge 0 ] 2>/dev/null || [ "$sel" -ge "$n" ]; then sel=0; fi
-  printf '\n\033[1m%s\033[0m\n\033[2m(↑/↓ pilih, Enter konfirmasi, q batal)\033[0m\n' "$title"
+  printf '\n\033[1m%s\033[0m\n\033[2m(up/down select, Enter confirm, q cancel)\033[0m\n' "$title"
   printf '\033[?25l'
   while true; do
     for i in "${!items[@]}"; do
@@ -236,7 +236,7 @@ prompt_valid() {  # prompt_valid VAR "Label" default validator
     read -rp "$label${def:+ [$def]}: " val
     val="${val:-$def}"
     if [ -n "$val" ] && "$fn" "$val"; then printf -v "$var" '%s' "$val"; return 0; fi
-    warn "Nilai tidak valid, coba lagi."
+    warn "Invalid value, try again."
   done
 }
 v_name() { [[ "$1" =~ ^[A-Za-z0-9_-]{1,32}$ ]]; }
@@ -252,21 +252,21 @@ no_posix_fs() { case "$(fs_of "$1")" in ntfs|ntfs3|fuseblk|exfat|vfat|msdos) ret
 if [ "$TUI" = 1 ] && [ "${#ORIG_ARGS[@]}" -eq 0 ] && [ -z "$EDIT" ]; then
   mapfile -t _rows < <(shares_tsv)
   if [ "${#_rows[@]}" -gt 0 ]; then
-    _names=(); _items=("Buat share baru")
+    _names=(); _items=("Create a new share")
     for _r in "${_rows[@]}"; do
       IFS=$'\x1f' read -r _n _p _ro _u _fu <<<"$_r"
       _names+=("$_n")
-      _items+=("$(printf 'Ubah/timpa: %-18s %-30s %s, %s' "$_n" "$_p" "$_u" "$([ "$_ro" = yes ] && echo baca || echo baca-tulis)")")
+      _items+=("$(printf 'Edit/overwrite: %-18s %-30s %s, %s' "$_n" "$_p" "$_u" "$([ "$_ro" = yes ] && echo read-only || echo read-write)")")
     done
-    _items+=("Hapus sebuah share...")
-    menu "Sudah ada ${#_names[@]} share dari skrip ini. Apa yang ingin dilakukan?" 0 "${_items[@]}" || { echo "Dibatalkan."; exit 1; }
+    _items+=("Remove a share...")
+    menu "${#_names[@]} share(s) from this script already exist. What do you want to do?" 0 "${_items[@]}" || { echo "Cancelled."; exit 1; }
     if [ "$MENU_SEL" -ge 1 ] && [ "$MENU_SEL" -le "${#_names[@]}" ]; then
       EDIT="${_names[$((MENU_SEL - 1))]}"
     elif [ "$MENU_SEL" -gt "${#_names[@]}" ]; then
-      menu "Hapus share mana? (data di disk tidak dihapus)" 0 "${_names[@]}" || { echo "Dibatalkan."; exit 1; }
+      menu "Which share to remove? (data on disk is not deleted)" 0 "${_names[@]}" || { echo "Cancelled."; exit 1; }
       _del="${_names[$MENU_SEL]}"
-      menu "Hapus '$_del' dari konfigurasi?" 1 "Ya, hapus" "Batal" || { echo "Dibatalkan."; exit 1; }
-      [ "$MENU_SEL" = 0 ] || { echo "Dibatalkan."; exit 1; }
+      menu "Remove '$_del' from the configuration?" 1 "Yes, remove" "Cancel" || { echo "Cancelled."; exit 1; }
+      [ "$MENU_SEL" = 0 ] || { echo "Cancelled."; exit 1; }
       remove_share "$_del"; exit 0
     fi
   fi
@@ -278,20 +278,20 @@ if [ -n "$EDIT" ]; then
   while IFS=$'\x1f' read -r _n _p _ro _u _fu; do
     [ "$_n" = "$EDIT" ] || continue
     _found=1
-    { [ -z "$SHARE_NAME" ] || [ "$SHARE_NAME" = "$EDIT" ]; } || die "--name ($SHARE_NAME) berbeda dari --edit ($EDIT). Mengganti nama = buat share baru lalu --remove yang lama."
+    { [ -z "$SHARE_NAME" ] || [ "$SHARE_NAME" = "$EDIT" ]; } || die "--name ($SHARE_NAME) differs from --edit ($EDIT). Renaming = create a new share, then --remove the old one."
     SHARE_NAME="$EDIT"
     if [ -z "$SHARE_PATH" ]; then SHARE_PATH="$_p"; PATH_FROM_EDIT=1; fi
     if [ "${#USERS[@]}" -eq 0 ]; then read -ra USERS <<<"$_u"; USERS_FROM_EDIT=1; fi
     if [ "$RO_SET" = 0 ]; then if [ "$_ro" = yes ]; then RO=1; else RO=0; fi; fi
   done < <(shares_tsv)
-  [ "$_found" = 1 ] || die "Share '$EDIT' tidak ditemukan. Lihat daftar: $0 --list"
+  [ "$_found" = 1 ] || die "Share '$EDIT' not found. See the list: $0 --list"
   if [ "$ACCESS_SET" = 0 ]; then _a=$(current_access); [ -z "$_a" ] || ACCESS="$_a"; fi
-  say "Mengubah/menimpa share '$EDIT' (nilai lama dimuat; opsi yang Anda beri menimpa nilai lama)"
+  say "Editing/overwriting share '$EDIT' (old values loaded; options you pass override them)"
 fi
 
 # ---------------------------------------------------------------- 1. Location
 if [ "$PATH_FROM_EDIT" = 1 ] && [ "$TUI" = 1 ]; then
-  menu "1/5  Lokasi share '$SHARE_NAME'" 0 "Tetap: $SHARE_PATH" "Pilih lokasi lain..." || { echo "Dibatalkan."; exit 1; }
+  menu "1/5  Location of share '$SHARE_NAME'" 0 "Keep: $SHARE_PATH" "Choose another location..." || { echo "Cancelled."; exit 1; }
   [ "$MENU_SEL" = 0 ] || SHARE_PATH=""
 fi
 if [ -z "$SHARE_PATH" ] && [ "$TUI" = 1 ]; then
@@ -299,40 +299,40 @@ if [ -z "$SHARE_PATH" ] && [ "$TUI" = 1 ]; then
   while read -r target fstype size avail source; do
     case "$target" in /|/boot|/boot/*|/snap/*|/var/lib/docker*|/run/*|/sys/*|/proc/*) continue ;; esac
     paths+=("$target")
-    labels+=("$(printf '%-24s %-8s total %-7s sisa %-7s %s' "$target" "$fstype" "$size" "$avail" "$source")")
+    labels+=("$(printf '%-24s %-8s total %-7s free %-7s %s' "$target" "$fstype" "$size" "$avail" "$source")")
   done < <(findmnt -rn -t ext4,ext3,xfs,btrfs,f2fs,ntfs,ntfs3,fuseblk,exfat,vfat -o TARGET,FSTYPE,SIZE,AVAIL,SOURCE 2>/dev/null)
-  paths+=("::new"); labels+=("Folder baru di disk sistem: /srv/samba/<nama>")
-  paths+=("::manual"); labels+=("Isi path manual...")
+  paths+=("::new"); labels+=("New folder on the system disk: /srv/samba/<name>")
+  paths+=("::manual"); labels+=("Enter a path manually...")
 
   # Hint for partitions that are not mounted yet
   unm=$(lsblk -rno NAME,FSTYPE,MOUNTPOINT,SIZE 2>/dev/null | awk 'NF==3 && $2 ~ /^(ext[234]|xfs|btrfs|ntfs|exfat|f2fs)$/ {print "/dev/"$1" ("$2", "$3")"}' || true)
   if [ -n "$unm" ]; then
-    warn "Partisi belum ter-mount: $(echo "$unm" | paste -sd' ' -)"
-    warn "Mount dulu (mis. mount /dev/sdb1 /mnt/data) dan tambahkan ke /etc/fstab dengan UUID + opsi nofail."
+    warn "Partitions not mounted yet: $(echo "$unm" | paste -sd' ' -)"
+    warn "Mount first (e.g. mount /dev/sdb1 /mnt/data) and add it to /etc/fstab with the UUID + the nofail option."
   fi
-  menu "1/5  Pilih disk/folder yang dibagikan" 0 "${labels[@]}" || { echo "Dibatalkan."; exit 1; }
+  menu "1/5  Choose the disk/folder to share" 0 "${labels[@]}" || { echo "Cancelled."; exit 1; }
   choice="${paths[$MENU_SEL]}"
   case "$choice" in
-    ::new)    prompt_valid _fn "Nama folder" "${SHARE_NAME:-Shared}" v_name; SHARE_PATH="/srv/samba/$_fn"; [ -n "$SHARE_NAME" ] || SHARE_NAME="$_fn" ;;
-    ::manual) prompt_valid SHARE_PATH "Path absolut" "" v_path ;;
+    ::new)    prompt_valid _fn "Folder name" "${SHARE_NAME:-Shared}" v_name; SHARE_PATH="/srv/samba/$_fn"; [ -n "$SHARE_NAME" ] || SHARE_NAME="$_fn" ;;
+    ::manual) prompt_valid SHARE_PATH "Absolute path" "" v_path ;;
     *)        SHARE_PATH="$choice" ;;
   esac
 fi
-[ -n "$SHARE_PATH" ] || die "Path kosong. Pakai --path /mnt/data."
+[ -n "$SHARE_PATH" ] || die "Path is empty. Use --path /mnt/data."
 SHARE_PATH="${SHARE_PATH%/}"
-[[ "$SHARE_PATH" = /* ]] || die "--path harus absolut."
+[[ "$SHARE_PATH" = /* ]] || die "--path must be absolute."
 case "$SHARE_PATH" in
   ""|/etc|/etc/*|/proc|/proc/*|/sys|/sys/*|/dev|/dev/*|/boot|/boot/*|/root|/root/*|/usr|/usr/*|/bin|/sbin|/lib*|/var/lib/samba*)
-    die "Menolak membagikan '$SHARE_PATH' (lokasi sistem/sensitif)." ;;
+    die "Refusing to share '$SHARE_PATH' (system/sensitive location)." ;;
 esac
-[ "$SHARE_PATH" = "/home" ] && warn "Membagikan seluruh /home membuka folder semua user. Pertimbangkan subfolder."
+[ "$SHARE_PATH" = "/home" ] && warn "Sharing all of /home exposes every user's folders. Consider a subfolder."
 
 # ---------------------------------------------------------------- 2. Name
 if [ -z "$SHARE_NAME" ]; then
   def_name=$(printf '%s' "$(basename "$SHARE_PATH")" | tr -c 'A-Za-z0-9_-' '_' | cut -c1-32)
   if [ "$TUI" = 1 ]; then
-    printf '\n\033[1m2/5  Nama share\033[0m \033[2m(tampil di Finder)\033[0m\n'
-    prompt_valid SHARE_NAME "Nama" "${def_name:-Shared}" v_name
+    printf '\n\033[1m2/5  Share name\033[0m \033[2m(shown in Finder)\033[0m\n'
+    prompt_valid SHARE_NAME "Name" "${def_name:-Shared}" v_name
   else
     SHARE_NAME="${def_name:-Shared}"
   fi
@@ -341,14 +341,14 @@ fi
 # ---------------------------------------------------------------- 3. User
 if [ "$USERS_FROM_EDIT" = 1 ] && [ "$TUI" = 1 ]; then
   mapfile -t cand < <(local_users)
-  menu "3/5  User yang boleh mengakses '$SHARE_NAME'" 0 "Tetap: ${USERS[*]}" "${cand[@]}" || { echo "Dibatalkan."; exit 1; }
+  menu "3/5  Users allowed to access '$SHARE_NAME'" 0 "Keep: ${USERS[*]}" "${cand[@]}" || { echo "Cancelled."; exit 1; }
   if [ "$MENU_SEL" -gt 0 ]; then USERS=("${cand[$((MENU_SEL - 1))]}"); fi
 fi
 if [ "${#USERS[@]}" -eq 0 ]; then
   mapfile -t cand < <(local_users)
-  [ "${#cand[@]}" -gt 0 ] || die "Tidak ada user biasa (uid>=1000). Buat dulu: adduser NAMA. Root sengaja tidak dipakai untuk SMB."
+  [ "${#cand[@]}" -gt 0 ] || die "No regular user (uid>=1000). Create one first: adduser NAME. Root is deliberately not used for SMB."
   if [ "$TUI" = 1 ]; then
-    menu "3/5  Pilih user yang boleh mengakses share" 0 "${cand[@]}" || { echo "Dibatalkan."; exit 1; }
+    menu "3/5  Choose the users allowed to access the share" 0 "${cand[@]}" || { echo "Cancelled."; exit 1; }
     USERS=("${cand[$MENU_SEL]}")
   elif [ -n "${SUDO_USER:-}" ] && id "$SUDO_USER" >/dev/null 2>&1 && [ "$SUDO_USER" != root ]; then
     USERS=("$SUDO_USER")
@@ -357,20 +357,20 @@ if [ "${#USERS[@]}" -eq 0 ]; then
   fi
 fi
 for u in "${USERS[@]}"; do
-  [ "$u" != root ] || die "Akun root tidak boleh dipakai untuk SMB. Gunakan user biasa."
-  id "$u" >/dev/null 2>&1 || die "User '$u' tidak ada di sistem."
+  [ "$u" != root ] || die "The root account must not be used for SMB. Use a regular user."
+  id "$u" >/dev/null 2>&1 || die "User '$u' does not exist on this system."
 done
 
 # ---------------------------------------------------------------- 4. Access + mode
 if [ "$TUI" = 1 ]; then
   def_acc=0; case "$ACCESS" in lan) def_acc=1 ;; both) def_acc=2 ;; esac
-  menu "4/5  Siapa yang boleh menjangkau share ini? (berlaku untuk SEMUA share)" "$def_acc" \
-    "Hanya lewat Tailscale (disarankan; dibatasi hosts allow, aktifkan ufw untuk lapis kedua)" \
-    "Hanya jaringan lokal (LAN)" \
-    "Tailscale dan LAN" || { echo "Dibatalkan."; exit 1; }
+  menu "4/5  Who may reach this share? (applies to ALL shares)" "$def_acc" \
+    "Tailscale only (recommended; restricted by hosts allow, enable ufw as a second layer)" \
+    "Local network (LAN) only" \
+    "Tailscale and LAN" || { echo "Cancelled."; exit 1; }
   case "$MENU_SEL" in 0) ACCESS=tailscale ;; 1) ACCESS=lan ;; 2) ACCESS=both ;; esac
   if [ "$RO_SET" = 0 ]; then
-    menu "     Mode share" "$RO" "Baca dan tulis" "Hanya baca" || { echo "Dibatalkan."; exit 1; }
+    menu "     Share mode" "$RO" "Read and write" "Read-only" || { echo "Cancelled."; exit 1; }
     RO=$MENU_SEL
   fi
 fi
@@ -396,7 +396,7 @@ if [ "$ACCESS" = tailscale ] || [ "$ACCESS" = both ]; then
   IFACES="$IFACES tailscale0"; ALLOW="$ALLOW 100.64.0.0/10 fd7a:115c:a1e0::/48"
 fi
 if [ "$ACCESS" = lan ] || [ "$ACCESS" = both ]; then
-  [ -n "$LAN_IF" ] && [ -n "$LAN_CIDR" ] || die "Tidak bisa mendeteksi LAN (antarmuka/subnet). Pakai --access tailscale."
+  [ -n "$LAN_IF" ] && [ -n "$LAN_CIDR" ] || die "Could not detect the LAN (interface/subnet). Use --access tailscale."
   IFACES="$IFACES $LAN_IF"; ALLOW="$ALLOW $LAN_CIDR"
 fi
 
@@ -454,49 +454,49 @@ $(SH_END "$SHARE_NAME")"
 # Summary
 EXIST_NAMES=$(shares_tsv | cut -d$'\x1f' -f1 || true)
 OTHERS=$(grep -vxF "$SHARE_NAME" <<<"$EXIST_NAMES" | paste -sd' ' - || true)
-if grep -qxF "$SHARE_NAME" <<<"$EXIST_NAMES"; then ACTION="MENIMPA share yang sudah ada"; else ACTION="share baru"; fi
+if grep -qxF "$SHARE_NAME" <<<"$EXIST_NAMES"; then ACTION="OVERWRITE an existing share"; else ACTION="new share"; fi
 echo
-echo "Aksi      : $ACTION"
-echo "Share     : $SHARE_NAME  ->  $SHARE_PATH$([ "$NOPOSIX" = 1 ] && echo "  (filesystem tanpa izin Unix: pakai force user)")"
-echo "User      : $VALID_USERS"
-echo "Akses     : $ACCESS  (hosts allow: $ALLOW | bind interfaces only: $BIND)"
-echo "Mode      : $([ "$RO" = 1 ] && echo 'hanya baca' || echo 'baca + tulis')"
-[ -z "$OTHERS" ] || echo "Catatan   : blok [global] (termasuk akses) berlaku juga untuk share lain: $OTHERS"
+echo "Action    : $ACTION"
+echo "Share     : $SHARE_NAME  ->  $SHARE_PATH$([ "$NOPOSIX" = 1 ] && echo "  (filesystem without Unix permissions: using force user)")"
+echo "Users     : $VALID_USERS"
+echo "Access    : $ACCESS  (hosts allow: $ALLOW | bind interfaces only: $BIND)"
+echo "Mode      : $([ "$RO" = 1 ] && echo 'read-only' || echo 'read + write')"
+[ -z "$OTHERS" ] || echo "Note      : the [global] block (including access) also applies to the other shares: $OTHERS"
 if [ "$DRY" = 1 ]; then
-  echo; echo "---- blok konfigurasi (dry-run) ----"; echo "$GLOBAL_TXT"; echo; echo "$SHARE_TXT"; echo "------------------------------------"
-  echo "(dry-run: tidak ada yang diubah)"; exit 0
+  echo; echo "---- configuration blocks (dry-run) ----"; echo "$GLOBAL_TXT"; echo; echo "$SHARE_TXT"; echo "------------------------------------"
+  echo "(dry-run: nothing was changed)"; exit 0
 fi
 
 if [ "$YES" = 0 ]; then
-  [ -t 0 ] || die "Mode non-interaktif membutuhkan --yes."
+  [ -t 0 ] || die "Non-interactive mode requires --yes."
   if [ "$TUI" = 1 ]; then
-    menu "5/5  Terapkan?" 0 "Ya, terapkan" "Batal" || { echo "Dibatalkan."; exit 1; }
-    [ "$MENU_SEL" = 0 ] || { echo "Dibatalkan."; exit 1; }
+    menu "5/5  Apply?" 0 "Yes, apply" "Cancel" || { echo "Cancelled."; exit 1; }
+    [ "$MENU_SEL" = 0 ] || { echo "Cancelled."; exit 1; }
   else
-    read -rp "Terapkan? [y/N] " a; [ "${a:-n}" = y ] || { echo "Dibatalkan."; exit 1; }
+    read -rp "Apply? [y/N] " a; [ "${a:-n}" = y ] || { echo "Cancelled."; exit 1; }
   fi
 fi
 
 # ---------------------------------------------------------------- installation
-say "Memasang Samba"
+say "Installing Samba"
 export DEBIAN_FRONTEND=noninteractive
 if ! command -v smbd >/dev/null; then
   for i in 1 2 3; do
     apt-get install -y --fix-missing samba && break
-    echo "apt gagal ($i/3), apt update lalu ulangi..."; apt-get update -y || true; sleep 3
+    echo "apt failed ($i/3), running apt update and retrying..."; apt-get update -y || true; sleep 3
   done
 fi
-command -v smbd >/dev/null || die "Samba gagal terpasang."
+command -v smbd >/dev/null || die "Samba failed to install."
 
 # Prevent overwriting other existing shares
 if [ -f "$CONF" ] && ! grep -q "$GLOBAL_BEGIN" "$CONF"; then
   others=$(testparm -s 2>/dev/null | grep -E '^\[' | grep -vE '^\[(global|printers|print\$)\]' || true)
   if [ -n "$others" ] && [ "$REPLACE" = 0 ]; then
-    die "smb.conf sudah punya share lain ($(echo "$others" | paste -sd' ' -)). Tambahkan --replace-config untuk menggantinya (dicadangkan)."
+    die "smb.conf already has other shares ($(echo "$others" | paste -sd' ' -)). Add --replace-config to replace it (it is backed up)."
   fi
 fi
 
-say "Grup, folder, dan izin"
+say "Group, folder, and permissions"
 groupadd -f sambashare
 for u in "${USERS[@]}"; do usermod -aG sambashare "$u"; done
 mkdir -p "$SHARE_PATH"
@@ -504,16 +504,16 @@ if [ "$NOPOSIX" = 0 ]; then
   chown "$FIRST_USER:sambashare" "$SHARE_PATH"
   chmod 2775 "$SHARE_PATH"
   if [ "$FIXPERMS" = 1 ]; then
-    warn "--fix-perms: mengubah grup/izin seluruh isi $SHARE_PATH"
+    warn "--fix-perms: changing the group/permissions of everything in $SHARE_PATH"
     chgrp -R sambashare "$SHARE_PATH"
     find "$SHARE_PATH" -type d -exec chmod 2775 {} +
     find "$SHARE_PATH" -type f -exec chmod g+rw {} +
   fi
 else
-  warn "Filesystem '$(fs_of "$SHARE_PATH")' tidak mendukung izin Unix; akses lewat 'force user = $FIRST_USER'."
+  warn "Filesystem '$(fs_of "$SHARE_PATH")' does not support Unix permissions; access goes through 'force user = $FIRST_USER'."
 fi
 
-say "Menulis konfigurasi"
+say "Writing the configuration"
 [ -f "$CONF" ] && cp -p "$CONF" "$CONF.bak.$(date +%F-%H%M%S)"
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"; printf "\033[?25h"' EXIT
 cp -p "$CONF" "$TMP/new.conf" 2>/dev/null || : > "$TMP/new.conf"
@@ -523,60 +523,60 @@ if ! grep -q "$GLOBAL_BEGIN" "$TMP/new.conf"; then
 fi
 printf '%s\n' "$GLOBAL_TXT" > "$TMP/g.blk";  pyedit "$TMP/new.conf" "$GLOBAL_BEGIN" "$GLOBAL_END" "$TMP/g.blk"
 printf '%s\n' "$SHARE_TXT"  > "$TMP/s.blk";  pyedit "$TMP/new.conf" "$(SH_BEGIN "$SHARE_NAME")" "$(SH_END "$SHARE_NAME")" "$TMP/s.blk"
-testparm -s "$TMP/new.conf" >/dev/null 2>"$TMP/err" || { cat "$TMP/err"; die "Konfigurasi tidak valid; tidak ada yang diubah."; }
+testparm -s "$TMP/new.conf" >/dev/null 2>"$TMP/err" || { cat "$TMP/err"; die "The configuration is invalid; nothing was changed."; }
 install -m 644 "$TMP/new.conf" "$CONF"
 
-say "Akun Samba (password terpisah dari password login)"
+say "Samba accounts (password separate from the login password)"
 for u in "${USERS[@]}"; do
   if pdbedit -L 2>/dev/null | cut -d: -f1 | grep -qx "$u"; then
-    echo "  $u: sudah punya akun Samba (ubah: smbpasswd $u)"
+    echo "  $u: already has a Samba account (change: smbpasswd $u)"
   else
-    if [ -t 0 ]; then echo "  Atur password Samba untuk '$u':"; smbpasswd -a "$u"
-    else warn "$u belum punya akun Samba. Jalankan: sudo smbpasswd -a $u"; fi
+    if [ -t 0 ]; then echo "  Set the Samba password for '$u':"; smbpasswd -a "$u"
+    else warn "$u has no Samba account yet. Run: sudo smbpasswd -a $u"; fi
   fi
 done
 
-say "Menjalankan layanan"
+say "Starting the service"
 systemctl disable --now nmbd >/dev/null 2>&1 || true
 systemctl enable smbd >/dev/null 2>&1 || true
 systemctl restart smbd
 sleep 1
-systemctl is-active --quiet smbd || { journalctl -u smbd -n 20 --no-pager; die "smbd tidak berjalan."; }
+systemctl is-active --quiet smbd || { journalctl -u smbd -n 20 --no-pager; die "smbd is not running."; }
 
 # Firewall: only if ufw is already active (it is not enabled here, to avoid locking out SSH)
 if command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q "Status: active"; then
-  say "ufw aktif: membuka port 445 sesuai akses"
+  say "ufw is active: opening port 445 according to the access setting"
   if [ "$ACCESS" = tailscale ] || [ "$ACCESS" = both ]; then ufw allow in on tailscale0 to any port 445 proto tcp >/dev/null; fi
   if [ "$ACCESS" = lan ] || [ "$ACCESS" = both ]; then ufw allow in on "$LAN_IF" from "$LAN_CIDR" to any port 445 proto tcp >/dev/null; fi
 else
-  warn "ufw tidak aktif; tidak ada aturan firewall yang diubah. Pembatas satu-satunya: 'hosts allow' di Samba."
+  warn "ufw is not active; no firewall rule was changed. The only restriction is 'hosts allow' in Samba."
   if [ "$BIND" = no ]; then
-    warn "Port 445 mendengarkan di semua antarmuka. Disarankan aktifkan ufw (HATI-HATI agar SSH tidak terkunci):"
+    warn "Port 445 listens on all interfaces. Enabling ufw is recommended (CAREFUL not to lock out SSH):"
     warn "  ufw allow OpenSSH && ufw allow in on tailscale0 to any port 445 proto tcp && ufw enable"
   fi
 fi
 
 if [ "$ACCESS" != lan ] && ! ip link show tailscale0 >/dev/null 2>&1; then
-  warn "Antarmuka tailscale0 belum ada. Pasang/aktifkan Tailscale (tailscale up) lalu: sudo systemctl restart smbd"
+  warn "Interface tailscale0 does not exist yet. Install/enable Tailscale (tailscale up), then: sudo systemctl restart smbd"
 fi
 
 TS_IP=""; command -v tailscale >/dev/null && TS_IP=$(tailscale ip -4 2>/dev/null | head -n1 || true)
 if [ "$ACCESS" != lan ] && [ -n "$TS_IP" ]; then
   if ss -ltn 2>/dev/null | grep -qE "(0\.0\.0\.0|\*|$TS_IP):445\b"; then
-    echo "Cek: smbd mendengarkan di alamat yang dapat dijangkau lewat Tailscale ($TS_IP). OK"
+    echo "Check: smbd is listening on an address reachable over Tailscale ($TS_IP). OK"
   else
-    warn "smbd TIDAK mendengarkan di $TS_IP. Jalankan: ss -ltn | grep :445 ; testparm -s | grep -E 'interfaces|bind'"
+    warn "smbd is NOT listening on $TS_IP. Run: ss -ltn | grep :445 ; testparm -s | grep -E 'interfaces|bind'"
   fi
 fi
 HOST_SHOW="${TS_IP:-$(hostname)}"
-say "Selesai"
+say "Done"
 cat <<EOF
 
-Di MacBook:  Finder -> Cmd+K -> smb://$HOST_SHOW/$SHARE_NAME
-Login        : user '$FIRST_USER' + password Samba
-Daftar share : sudo $0 --list
-Ubah/timpa   : sudo $0 --edit $SHARE_NAME
-Cek status   : sudo $0 --status
-Hapus share  : sudo $0 --remove $SHARE_NAME
-Catatan      : bila user baru ditambahkan ke grup 'sambashare', ia perlu login ulang agar grup berlaku.
+On the MacBook: Finder -> Cmd+K -> smb://$HOST_SHOW/$SHARE_NAME
+Login        : user '$FIRST_USER' + Samba password
+List shares  : sudo $0 --list
+Edit/overwrite: sudo $0 --edit $SHARE_NAME
+Check status : sudo $0 --status
+Remove share : sudo $0 --remove $SHARE_NAME
+Note         : if a new user is added to the 'sambashare' group, they must log in again for the group to take effect.
 EOF
