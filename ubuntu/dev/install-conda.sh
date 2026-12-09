@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# install-conda-system.sh
-# Pasang Miniconda (resmi Anaconda) SATU KALI di /opt (system-wide) untuk semua user.
-# Sumber: https://www.anaconda.com/docs/getting-started/miniconda/install/linux-install
-# Base dikunci (hanya root/grup 'conda' yang boleh mengubah). Tiap user membuat
-# environment sendiri di ~/.conda/envs. 'python' user biasa otomatis memakai conda base.
+# install-conda.sh
+# Install Miniconda (official Anaconda) ONCE under /opt (system-wide) for all users.
+# Source: https://www.anaconda.com/docs/getting-started/miniconda/install/linux-install
+# The base env is locked (only root/group 'conda' may modify it). Each user creates
+# their own environments in ~/.conda/envs. A regular user's 'python' automatically uses conda base.
 set -euo pipefail
 
 usage() {
@@ -89,7 +89,7 @@ else
   SKIP_INSTALL=0
 fi
 
-# ---------------------------------------------------------- 1+2. Unduh, verifikasi, pasang
+# ---------------------------------------------------------- 1+2. Download, verify, install
 if [ "$SKIP_INSTALL" = 0 ]; then
   TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT; cd "$TMP"
 
@@ -106,7 +106,7 @@ if [ "$SKIP_INSTALL" = 0 ]; then
   ACTUAL=$(sha256sum "$FILE" | cut -d' ' -f1)
   EXPECTED="$SHA"
   if [ -z "$EXPECTED" ] && [ "$FLAVOR" = miniconda ]; then
-    # Coba ambil hash resmi dari halaman daftar Anaconda (best-effort)
+    # Try to fetch the official hash from the Anaconda listing page (best-effort)
     EXPECTED=$(curl -fsSL https://repo.anaconda.com/miniconda/ 2>/dev/null | tr '\n' ' ' \
       | grep -oE "href=\"$FILE\".{0,400}" | grep -oE '[a-f0-9]{64}' | head -n1 || true)
   fi
@@ -133,7 +133,7 @@ else
   log "1-2/5 Dilewati (sudah terpasang)"
 fi
 
-# -------------------------------------------------------- 3. Konfigurasi sistem
+# -------------------------------------------------------- 3. System configuration
 log "3/5 Konfigurasi sistem (.condarc)"
 cat > "$PREFIX/.condarc" <<EOF
 channels:
@@ -148,7 +148,7 @@ pkgs_dirs:
   - ~/.conda/pkgs
 EOF
 
-# ------------------------------------------------------------ 4. Izin + grup
+# ------------------------------------------------------------ 4. Permissions + group
 log "4/5 Izin: base hanya bisa diubah root/grup 'conda'"
 groupadd -f conda
 chown -R root:conda "$PREFIX"
@@ -160,13 +160,13 @@ for u in "${ADMINS[@]:-}"; do
   else echo "  ! user '$u' tidak ada, dilewati"; fi
 done
 
-# ------------------------------------------------------------- 5. Integrasi shell
+# ------------------------------------------------------------- 5. Shell integration
 log "5/5 Integrasi shell untuk semua user"
 ln -sf "$PREFIX/etc/profile.d/conda.sh" /etc/profile.d/conda.sh
 
 cat > /etc/profile.d/conda-default.sh <<'EOF'
-# Aktifkan conda base untuk user biasa pada shell interaktif.
-# Dilewati untuk root, bila sudah aktif, atau bila user membuat ~/.conda_no_default
+# Activate conda base for regular users in interactive shells.
+# Skipped for root, when already active, or when the user created ~/.conda_no_default
 if [ -n "${PS1:-}" ] && [ "$(id -u)" -ne 0 ] \
    && [ -z "${CONDA_DEFAULT_ENV:-}" ] && [ ! -e "$HOME/.conda_no_default" ]; then
   if [ -f /etc/profile.d/conda.sh ]; then
@@ -180,7 +180,7 @@ if [ "$DEFAULT" = 0 ]; then
   rm -f /etc/profile.d/conda-default.sh
   [ -f /etc/bash.bashrc ] && sed -i "/$BASHRC_BEGIN/,/$BASHRC_END/d" /etc/bash.bashrc
 else
-  # shell interaktif non-login (tmux, terminal baru) membaca /etc/bash.bashrc
+  # interactive non-login shells (tmux, new terminals) read /etc/bash.bashrc
   if [ -f /etc/bash.bashrc ] && ! grep -q "$BASHRC_BEGIN" /etc/bash.bashrc; then
     {
       echo "$BASHRC_BEGIN"
