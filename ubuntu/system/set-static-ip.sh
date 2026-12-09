@@ -4,60 +4,60 @@ set -euo pipefail
 
 usage() {
 cat <<'EOF'
-set-static-ip.sh - atur IPv4 statis lewat /etc/netplan dengan aman
+set-static-ip.sh - safely set a static IPv4 address via /etc/netplan
 
-PENGGUNAAN
-  sudo ./set-static-ip.sh [opsi]
+USAGE
+  sudo ./set-static-ip.sh [options]
 
-MODE INTERAKTIF (tanpa opsi di terminal)
-  Menu dengan tombol panah: pilih antarmuka fisik -> ketik IP -> atur prefix
-  (/8 sampai /30, netmask dan rentang host tampil langsung) -> gateway -> DNS ->
-  cara menerapkan. Tombol: ↑/↓ pilih, ←/→ ubah prefix, Enter ok, q/Esc batal.
+INTERACTIVE MODE (no options in a terminal)
+  Arrow-key menu: pick a physical interface -> type the IP -> set the prefix
+  (/8 to /30, netmask and host range shown live) -> gateway -> DNS ->
+  how to apply. Keys: up/down select, left/right change prefix, Enter ok, q/Esc cancel.
 
-OPSI
-  -h, --help          Tampilkan bantuan ini
-  --list              Tampilkan antarmuka jaringan dan konfigurasi saat ini, lalu keluar
-  --iface NAMA        Antarmuka (mis. eth0, enp3s0). Default: yang dipakai rute default
-  --ip CIDR           Alamat statis dengan prefix, mis. 192.168.1.50/24
-  --gw ALAMAT         Gateway, mis. 192.168.1.1
-  --dns A,B           DNS dipisah koma (default: DNS saat ini, atau 1.1.1.1,8.8.8.8)
-  --file NAMA         Nama file netplan (default: 99-static-ip.yaml)
-  --dry-run           Hanya tampilkan YAML yang akan dibuat, tanpa mengubah apa pun
-  --no-tui            Matikan menu panah; pakai pertanyaan teks biasa
-  -y, --yes           Jangan tanya konfirmasi
-  --remote-safe       Mode aman untuk SSH: terapkan, lalu rollback OTOMATIS dalam
-                      --timeout detik kecuali Anda menjalankan --confirm dari IP baru
-  --timeout N         Detik (default 120 untuk 'netplan try', 300 untuk --remote-safe)
-  --confirm           Batalkan rollback otomatis (setelah --remote-safe berhasil)
-  --restore           Kembalikan konfigurasi dari cadangan terakhir
+OPTIONS
+  -h, --help          Show this help
+  --list              Show network interfaces and the current configuration, then exit
+  --iface NAME        Interface (e.g. eth0, enp3s0). Default: the one used by the default route
+  --ip CIDR           Static address with prefix, e.g. 192.168.1.50/24
+  --gw ADDRESS        Gateway, e.g. 192.168.1.1
+  --dns A,B           DNS servers, comma-separated (default: current DNS, or 1.1.1.1,8.8.8.8)
+  --file NAME         Netplan file name (default: 99-static-ip.yaml)
+  --dry-run           Only show the YAML that would be created, change nothing
+  --no-tui            Disable the arrow-key menu; use plain text questions
+  -y, --yes           Do not ask for confirmation
+  --remote-safe       Safe mode for SSH: apply, then AUTOMATICALLY roll back within
+                      --timeout seconds unless you run --confirm from the new IP
+  --timeout N         Seconds (default 120 for 'netplan try', 300 for --remote-safe)
+  --confirm           Cancel the automatic rollback (after --remote-safe succeeded)
+  --restore           Restore the configuration from the latest backup
 
-CONTOH
+EXAMPLES
   sudo ./set-static-ip.sh --list
-  sudo ./set-static-ip.sh                      # menu interaktif (panah)
+  sudo ./set-static-ip.sh                      # interactive menu (arrows)
   sudo ./set-static-ip.sh --ip 192.168.1.50/24 --gw 192.168.1.1 --dns 1.1.1.1,8.8.8.8
   sudo ./set-static-ip.sh --ip 192.168.1.60/24 --gw 192.168.1.1 --remote-safe
-  sudo ./set-static-ip.sh --confirm            # dari IP baru, bila sudah terhubung
+  sudo ./set-static-ip.sh --confirm            # from the new IP, once connected
 
-CARA KERJA & KESELAMATAN
-  1. Mendeteksi nilai saat ini sebagai default dan memvalidasi input (IP, subnet, gateway).
-  2. Mencadangkan semua file /etc/netplan/*.yaml ke /root/netplan-backup/<waktu>/
-  3. Menulis SATU file 'overlay' (izin 600) yang hanya mengubah antarmuka target.
-     File netplan lama TIDAK dihapus/dipindah: netplan menggabungkan semuanya, sehingga
-     pengaturan lain (match/set-name, access-point Wi-Fi, antarmuka lain) tetap utuh.
-     Nama file 99-* dipilih agar dibaca terakhir dan menimpa 'dhcp4: true' sebelumnya.
-  4. Mode biasa  : 'netplan try' - otomatis kembali bila Anda tidak menekan ENTER.
-                   Cocok dari konsol/monitor, atau bila IP tidak berubah.
-     --remote-safe: untuk SSH saat IP BERUBAH; koneksi akan putus, sambung lagi ke IP
-                   baru, lalu jalankan --confirm sebelum waktu habis. Bila tidak,
-                   konfigurasi lama dipulihkan otomatis.
-  5. Antarmuka Wi-Fi didukung (bagian 'wifis'); SSID dan password tetap dari file lama.
-     Antarmuka virtual (tailscale0, docker0, br-*, veth*, virbr*) ditolak.
+HOW IT WORKS & SAFETY
+  1. Detects the current values as defaults and validates input (IP, subnet, gateway).
+  2. Backs up all /etc/netplan/*.yaml files to /root/netplan-backup/<time>/
+  3. Writes ONE 'overlay' file (mode 600) that only changes the target interface.
+     Existing netplan files are NOT deleted/moved: netplan merges them all, so other
+     settings (match/set-name, Wi-Fi access points, other interfaces) stay intact.
+     The 99-* file name is chosen so it is read last and overrides an earlier 'dhcp4: true'.
+  4. Normal mode : 'netplan try' - reverts automatically if you do not press ENTER.
+                   Good from a console/monitor, or when the IP does not change.
+     --remote-safe: for SSH when the IP CHANGES; the connection will drop, reconnect to the
+                   new IP, then run --confirm before the timeout. Otherwise the old
+                   configuration is restored automatically.
+  5. Wi-Fi interfaces are supported (the 'wifis' section); the SSID and password stay from the old file.
+     Virtual interfaces (tailscale0, docker0, br-*, veth*, virbr*) are rejected.
 
 TIPS
-  - Pilih IP di luar rentang DHCP router, atau buat reservasi di router.
-  - Pada VPS, pastikan IP/gateway sesuai panel penyedia; salah isi = server tak terjangkau.
-  - Server di Wi-Fi? Pertimbangkan kabel Ethernet atau reservasi DHCP di router; IP statis di Wi-Fi
-    tetap bisa, tetapi jika SSID/password berubah koneksi akan putus.
+  - Pick an IP outside the router's DHCP range, or create a reservation on the router.
+  - On a VPS, make sure the IP/gateway match the provider panel; a wrong value = unreachable server.
+  - Server on Wi-Fi? Consider an Ethernet cable or a DHCP reservation on the router; a static IP on
+    Wi-Fi still works, but if the SSID/password changes the connection will drop.
 EOF
 }
 
