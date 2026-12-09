@@ -4,26 +4,26 @@ set -euo pipefail
 
 usage() {
 cat <<'EOF'
-github-ssh-setup.sh - buat key SSH untuk GitHub
+github-ssh-setup.sh - create an SSH key for GitHub
 
-PENGGUNAAN
-  ./github-ssh-setup.sh [opsi]
+USAGE
+  ./github-ssh-setup.sh [options]
 
-OPSI
-  -h, --help          Tampilkan bantuan ini
-  -e, --email EMAIL   Email/label untuk key (default: user@hostname)
-  -n, --name NAMA     Nama file key (default: id_ed25519_github)
-  -f, --force         Timpa key lama dengan nama yang sama (hati-hati)
+OPTIONS
+  -h, --help          Show this help
+  -e, --email EMAIL   Email/label for the key (default: user@hostname)
+  -n, --name NAME     Key file name (default: id_ed25519_github)
+  -f, --force         Overwrite an existing key with the same name (careful)
 
-CONTOH
+EXAMPLES
   ./github-ssh-setup.sh
-  ./github-ssh-setup.sh -e saya@contoh.com -n id_ed25519_server
+  ./github-ssh-setup.sh -e me@example.com -n id_ed25519_server
 
-YANG DILAKUKAN
-  1. Membuat key ed25519 di ~/.ssh/<nama> (disarankan pakai passphrase)
-  2. Menambahkannya ke ssh-agent dan ~/.ssh/config
-  3. Menampilkan public key untuk ditempel di GitHub
-  4. Menguji koneksi: ssh -T git@github.com
+WHAT IT DOES
+  1. Creates an ed25519 key at ~/.ssh/<name> (a passphrase is recommended)
+  2. Adds it to ssh-agent and ~/.ssh/config
+  3. Prints the public key to paste into GitHub
+  4. Tests the connection: ssh -T git@github.com
 EOF
 }
 
