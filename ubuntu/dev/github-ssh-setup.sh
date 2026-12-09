@@ -31,25 +31,25 @@ EMAIL="$(whoami)@$(hostname)"; NAME="id_ed25519_github"; FORCE=0
 while [ $# -gt 0 ]; do
   case "$1" in
     -h|--help)  usage; exit 0 ;;
-    -e|--email) shift; EMAIL="${1:?email kosong}" ;;
-    -n|--name)  shift; NAME="${1:?nama kosong}" ;;
+    -e|--email) shift; EMAIL="${1:?email is empty}" ;;
+    -n|--name)  shift; NAME="${1:?name is empty}" ;;
     -f|--force) FORCE=1 ;;
-    *) echo "Opsi tidak dikenal: $1"; echo; usage; exit 1 ;;
+    *) echo "Unknown option: $1"; echo; usage; exit 1 ;;
   esac
   shift
 done
 
-command -v ssh-keygen >/dev/null || { echo "ssh-keygen tidak ada. Pasang: sudo apt install -y openssh-client"; exit 1; }
+command -v ssh-keygen >/dev/null || { echo "ssh-keygen not found. Install: sudo apt install -y openssh-client"; exit 1; }
 
 KEY="$HOME/.ssh/$NAME"
 mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh"
 
 # 1. Create the key
 if [ -f "$KEY" ] && [ "$FORCE" = 0 ]; then
-  echo "Key sudah ada: $KEY (dipakai ulang). Gunakan --force untuk menimpa."
+  echo "Key already exists: $KEY (reusing it). Use --force to overwrite."
 else
   [ "$FORCE" = 1 ] && rm -f "$KEY" "$KEY.pub"
-  echo "Membuat key ed25519. Anda akan diminta passphrase (disarankan diisi)."
+  echo "Creating an ed25519 key. You will be asked for a passphrase (recommended)."
   ssh-keygen -t ed25519 -C "$EMAIL" -f "$KEY"
 fi
 chmod 600 "$KEY"
@@ -70,43 +70,43 @@ if ! grep -q "IdentityFile $KEY" "$CONF" 2>/dev/null; then
     echo "  AddKeysToAgent yes"
   } >> "$CONF"
   chmod 600 "$CONF"
-  echo "Ditambahkan ke $CONF"
+  echo "Added to $CONF"
 fi
 
 # 3. GitHub instructions
 echo
-echo "=================== PUBLIC KEY (salin seluruh baris ini) ==================="
+echo "=================== PUBLIC KEY (copy this entire line) ==================="
 cat "$KEY.pub"
 echo "============================================================================"
-if command -v pbcopy >/dev/null; then pbcopy < "$KEY.pub" && echo "(sudah disalin ke clipboard)"
-elif command -v xclip >/dev/null; then xclip -selection clipboard < "$KEY.pub" && echo "(sudah disalin ke clipboard)"
+if command -v pbcopy >/dev/null; then pbcopy < "$KEY.pub" && echo "(copied to clipboard)"
+elif command -v xclip >/dev/null; then xclip -selection clipboard < "$KEY.pub" && echo "(copied to clipboard)"
 fi
 
 cat <<EOF
 
-LANGKAH DI GITHUB (buka di browser laptop/Mac Anda):
-  1. Login ke https://github.com
-  2. Klik foto profil (kanan atas) -> Settings
-  3. Menu kiri: "SSH and GPG keys"
-  4. Klik tombol hijau "New SSH key"
-     (langsung: https://github.com/settings/ssh/new)
-  5. Title : nama bebas, misal "server-linux"
+STEPS ON GITHUB (open in the browser on your laptop/Mac):
+  1. Log in at https://github.com
+  2. Click your profile picture (top right) -> Settings
+  3. Left menu: "SSH and GPG keys"
+  4. Click the green "New SSH key" button
+     (direct link: https://github.com/settings/ssh/new)
+  5. Title : any name, e.g. "linux-server"
      Key type: Authentication Key
-     Key   : tempel public key di atas (satu baris utuh)
-  6. Klik "Add SSH key" (GitHub bisa meminta password/2FA)
+     Key   : paste the public key above (one whole line)
+  6. Click "Add SSH key" (GitHub may ask for your password/2FA)
 
 EOF
-read -rp "Tekan ENTER setelah key ditambahkan di GitHub..." _
+read -rp "Press ENTER after the key has been added on GitHub..." _
 
 # 4. Test
-echo "Menguji koneksi ke GitHub..."
+echo "Testing the connection to GitHub..."
 set +e
 out=$(ssh -o StrictHostKeyChecking=accept-new -T git@github.com 2>&1)
 set -e
 echo "$out"
 if echo "$out" | grep -q "successfully authenticated"; then
-  echo "BERHASIL. Sekarang pakai URL SSH: git clone git@github.com:USER/REPO.git"
+  echo "SUCCESS. Now use the SSH URL: git clone git@github.com:USER/REPO.git"
 else
-  echo "Belum berhasil. Cek: key sudah ditambahkan? Salin utuh? Coba: ssh -vT git@github.com"
+  echo "Not working yet. Check: was the key added? Copied completely? Try: ssh -vT git@github.com"
   exit 1
 fi
