@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# setup.sh - skrip utama: pilih dan jalankan setup server (Ubuntu) dari satu pintu
+# setup.sh - main script: pick and run server (Ubuntu) setups from a single entry point
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-# ---------------------------------------------------------------- daftar tugas
-# Urutan di sini = urutan eksekusi bila beberapa dipilih.
-# Kolom: id | skrip (relatif ke ubuntu/) | perlu root | argumen bawaan dari menu | label
+# ---------------------------------------------------------------- task list
+# Order here = execution order when several are selected.
+# Columns: id | script (relative to ubuntu/) | needs root | default menu args | label
 TASKS=(
   "mirror|system/fastest-mirror.sh|0|--apply|Mirror apt Indonesia tercepat (ukur lalu pasang)"
   "static-ip|system/set-static-ip.sh|1||IP statis lewat netplan (menu interaktif)"
@@ -20,7 +20,7 @@ TASKS=(
 )
 
 t_field() { local IFS='|'; local -a f; read -ra f <<<"$1"; echo "${f[$2]}"; }
-t_find() {  # t_find ID -> isi baris TASKS, return 1 bila tidak ada
+t_find() {  # t_find ID -> TASKS entry, returns 1 if not found
   local t; for t in "${TASKS[@]}"; do [ "$(t_field "$t" 0)" = "$1" ] && { echo "$t"; return 0; }; done
   return 1
 }
@@ -76,7 +76,7 @@ list_tasks() {
   done
 }
 
-# ---------------------------------------------------------------- opsi
+# ---------------------------------------------------------------- options
 ONLY=""; ALL=0; DRY=0; YES=0; NO_TUI=0; DIRECT=""; PASS=()
 
 while [ $# -gt 0 ]; do
@@ -100,8 +100,8 @@ while [ $# -gt 0 ]; do
   shift
 done
 
-# ---------------------------------------------------------------- menjalankan
-run_cmd() {  # run_cmd ID [argumen...]  -> cetak/jalankan perintah untuk satu setup
+# ---------------------------------------------------------------- running
+run_cmd() {  # run_cmd ID [args...]  -> print/run the command for one setup
   local id="$1"; shift
   local t; t="$(t_find "$id")"
   local script="$ROOT/ubuntu/$(t_field "$t" 1)" needroot; needroot="$(t_field "$t" 2)"
@@ -112,9 +112,9 @@ run_cmd() {  # run_cmd ID [argumen...]  -> cetak/jalankan perintah untuk satu se
   "${cmd[@]}"
 }
 
-# ---------------------------------------------------------------- daftar centang
+# ---------------------------------------------------------------- checklist
 C_LABEL=(); C_ON=()
-checklist() {  # return 1 bila batal
+checklist() {  # returns 1 if cancelled
   local title="$1" n=${#C_LABEL[@]} sel=0 i key rest
   printf '\n\033[1m%s\033[0m\n\033[2m(↑/↓ pindah, spasi pilih/lepas, a semua, Enter lanjut, q batal)\033[0m\n' "$title"
   printf '\033[?25l'
@@ -141,20 +141,20 @@ checklist() {  # return 1 bila batal
   printf '\033[?25h'
 }
 
-# ---------------------------------------------------------------- mode langsung (satu id)
+# ---------------------------------------------------------------- direct mode (single id)
 if [ -n "$DIRECT" ]; then
   run_cmd "$DIRECT" ${PASS[@]+"${PASS[@]}"}
   exit $?
 fi
 
-# ---------------------------------------------------------------- tentukan pilihan
+# ---------------------------------------------------------------- determine selection
 SELECTED=()
 if [ "$ALL" = 1 ]; then
   for t in "${TASKS[@]}"; do SELECTED+=("$(t_field "$t" 0)"); done
 elif [ -n "$ONLY" ]; then
   IFS=',' read -ra want <<<"$ONLY"
   for w in "${want[@]}"; do t_find "$w" >/dev/null || { echo "Id tidak dikenal: $w (lihat: ./setup.sh list)"; exit 1; }; done
-  for t in "${TASKS[@]}"; do   # urut sesuai daftar TASKS, bukan urutan ketikan
+  for t in "${TASKS[@]}"; do   # ordered by the TASKS list, not by typing order
     id="$(t_field "$t" 0)"; for w in "${want[@]}"; do [ "$w" = "$id" ] && SELECTED+=("$id"); done
   done
 else
@@ -182,7 +182,7 @@ if [ "$YES" = 0 ] && [ "$DRY" = 0 ] && [ -t 0 ]; then
   read -rp "Lanjutkan? [Y/n] " ans; case "${ans:-y}" in y|Y|ya|YA) ;; *) echo "Dibatalkan."; exit 1 ;; esac
 fi
 
-# ---------------------------------------------------------------- jalankan berurutan
+# ---------------------------------------------------------------- run in order
 OK=(); FAIL=()
 for id in "${SELECTED[@]}"; do
   t="$(t_find "$id")"; read -ra args <<<"$(t_field "$t" 3)"
