@@ -54,30 +54,30 @@ ORCA_VERSION=""; ORCA_PORT=6768; ORCA_ADDR=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -h|--help) usage; exit 0 ;;
-    --user) shift; TARGET="${1:?--user butuh nilai}" ;;
-    --only) shift; ONLY="${1:?--only butuh nilai}" ;;
+    --user) shift; TARGET="${1:?--user needs a value}" ;;
+    --only) shift; ONLY="${1:?--only needs a value}" ;;
     --skip-claude) DO_CLAUDE=0 ;;
     --skip-codex) DO_CODEX=0 ;;
     --skip-agy) DO_AGY=0 ;;
     --skip-opencode) DO_OPENCODE=0 ;;
     --skip-orca) DO_ORCA=0 ;;
-    --orca-version) shift; ORCA_VERSION="${1:?--orca-version butuh nilai}"; ORCA_VERSION="${ORCA_VERSION#v}" ;;
-    --orca-port) shift; ORCA_PORT="${1:?--orca-port butuh nilai}" ;;
-    --orca-address) shift; ORCA_ADDR="${1:?--orca-address butuh nilai}" ;;
+    --orca-version) shift; ORCA_VERSION="${1:?--orca-version needs a value}"; ORCA_VERSION="${ORCA_VERSION#v}" ;;
+    --orca-port) shift; ORCA_PORT="${1:?--orca-port needs a value}" ;;
+    --orca-address) shift; ORCA_ADDR="${1:?--orca-address needs a value}" ;;
     --pair) PAIR=1 ;;
     --no-tui) NO_TUI=1 ;;
     --dry-run) DRY=1 ;;
     -y|--yes) YES=1 ;;
     --status) STATUS=1 ;;
-    *) echo "Opsi tidak dikenal: $1"; echo; usage; exit 1 ;;
+    *) echo "Unknown option: $1"; echo; usage; exit 1 ;;
   esac
   shift
 done
 
-[[ "$ORCA_PORT" =~ ^[0-9]{1,5}$ ]] && [ "$ORCA_PORT" -ge 1 ] && [ "$ORCA_PORT" -le 65535 ] || { echo "--orca-port tidak valid"; exit 1; }
-[ -z "$ORCA_VERSION" ] || [[ "$ORCA_VERSION" =~ ^[0-9A-Za-z._-]+$ ]] || { echo "--orca-version tidak valid"; exit 1; }
-[ -z "$ORCA_ADDR" ] || [[ "$ORCA_ADDR" =~ ^[A-Za-z0-9._:-]+$ ]] || { echo "--orca-address tidak valid"; exit 1; }
-[ -z "$TARGET" ] || [[ "$TARGET" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || { echo "Nama user tidak valid: $TARGET"; exit 1; }
+[[ "$ORCA_PORT" =~ ^[0-9]{1,5}$ ]] && [ "$ORCA_PORT" -ge 1 ] && [ "$ORCA_PORT" -le 65535 ] || { echo "--orca-port is invalid"; exit 1; }
+[ -z "$ORCA_VERSION" ] || [[ "$ORCA_VERSION" =~ ^[0-9A-Za-z._-]+$ ]] || { echo "--orca-version is invalid"; exit 1; }
+[ -z "$ORCA_ADDR" ] || [[ "$ORCA_ADDR" =~ ^[A-Za-z0-9._:-]+$ ]] || { echo "--orca-address is invalid"; exit 1; }
+[ -z "$TARGET" ] || [[ "$TARGET" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || { echo "Invalid user name: $TARGET"; exit 1; }
 
 ONLY_GIVEN=0
 if [ -n "$ONLY" ]; then
@@ -86,13 +86,13 @@ if [ -n "$ONLY" ]; then
   for c in "${_o[@]}"; do
     case "$c" in
       claude) DO_CLAUDE=1 ;; codex) DO_CODEX=1 ;; agy) DO_AGY=1 ;; opencode) DO_OPENCODE=1 ;; orca) DO_ORCA=1 ;;
-      *) echo "Komponen tidak dikenal di --only: $c (claude|codex|agy|opencode|orca)"; exit 1 ;;
+      *) echo "Unknown component in --only: $c (claude|codex|agy|opencode|orca)"; exit 1 ;;
     esac
   done
 fi
 
 if [ "$(id -u)" -ne 0 ] && [ "$DRY" = 0 ]; then
-  command -v sudo >/dev/null || { echo "Butuh root atau sudo."; exit 1; }
+  command -v sudo >/dev/null || { echo "Requires root or sudo."; exit 1; }
   exec sudo -E bash "$0" ${ORIG_ARGS[@]+"${ORIG_ARGS[@]}"}
 fi
 
@@ -108,10 +108,10 @@ if [ -z "$TARGET" ]; then
   else TARGET="$(getent passwd | awk -F: '$3>=1000 && $3<60000 && $7 !~ /(nologin|false)$/ {print $1; exit}')"
   fi
 fi
-[ -n "$TARGET" ] || die "Tidak ada user biasa. Buat dulu: adduser NAMA, atau pakai --user."
-[ "$TARGET" != root ] || die "Jangan memasang harness di akun root. Pakai --user NAMA."
+[ -n "$TARGET" ] || die "No regular user found. Create one first: adduser NAME, or use --user."
+[ "$TARGET" != root ] || die "Do not install the harnesses on the root account. Use --user NAME."
 if ! id "$TARGET" >/dev/null 2>&1; then
-  [ "$DRY" = 1 ] && warn "(dry-run) user '$TARGET' tidak ada di mesin ini" || die "User '$TARGET' tidak ada."
+  [ "$DRY" = 1 ] && warn "(dry-run) user '$TARGET' does not exist on this machine" || die "User '$TARGET' does not exist."
 fi
 THOME="$(getent passwd "$TARGET" | cut -d: -f6 || true)"; THOME="${THOME:-/home/$TARGET}"
 TUID="$(id -u "$TARGET" 2>/dev/null || echo 1000)"
@@ -141,16 +141,16 @@ addr_default() { local a="${ORCA_ADDR:-$(ts_ip)}"; echo "${a:-$(hostname)}"; }
 
 # ---------------------------------------------------------------- status
 if [ "$STATUS" = 1 ]; then
-  printf '%-14s %-34s %s\n' KOMPONEN VERSI LOKASI
+  printf '%-14s %-34s %s\n' COMPONENT VERSION LOCATION
   for c in claude codex agy opencode; do printf '%-14s %-34s %s\n' "$c" "$(ver_of "$c")" "$(path_of "$c")"; done
   if [ -x /opt/orca-server/bin/orca-ide ]; then
     printf '%-14s %-34s %s\n' orca-ide "$(/opt/orca-server/bin/orca-ide --version 2>&1 | head -n1 || echo ?)" /opt/orca-server/bin/orca-ide
-    echo; echo "== Layanan Orca =="
+    echo; echo "== Orca service =="
     runuser -u "$TARGET" -- env HOME="$THOME" XDG_RUNTIME_DIR="/run/user/$TUID" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$TUID/bus" \
       /opt/orca-server/bin/orca-ide serve service status 2>&1 || true
-    ss -ltnp 2>/dev/null | grep -E ":$ORCA_PORT\b" || echo "(port $ORCA_PORT tidak mendengarkan)"
+    ss -ltnp 2>/dev/null | grep -E ":$ORCA_PORT\b" || echo "(port $ORCA_PORT is not listening)"
   else
-    printf '%-14s %-34s %s\n' orca-ide "-" "(belum dipasang)"
+    printf '%-14s %-34s %s\n' orca-ide "-" "(not installed)"
   fi
   exit 0
 fi
@@ -161,7 +161,7 @@ if [ "$NO_TUI" = 0 ] && [ "$YES" = 0 ] && [ "$ONLY_GIVEN" = 0 ] && [ -t 0 ] && [
 
 checklist() {  # checklist "Title" ; uses C_LABEL[] and C_ON[] ; returns 1 if cancelled
   local title="$1" n=${#C_LABEL[@]} sel=0 i key rest
-  printf '\n\033[1m%s\033[0m\n\033[2m(↑/↓ pindah, spasi pilih/lepas, a semua, Enter lanjut, q batal)\033[0m\n' "$title"
+  printf '\n\033[1m%s\033[0m\n\033[2m(up/down move, space select/deselect, a all, Enter continue, q cancel)\033[0m\n' "$title"
   printf '\033[?25l'
   while true; do
     for i in "${!C_LABEL[@]}"; do
@@ -186,40 +186,40 @@ checklist() {  # checklist "Title" ; uses C_LABEL[] and C_ON[] ; returns 1 if ca
 }
 
 if [ "$TUI" = 1 ]; then
-  C_LABEL=("Claude Code      (claude)" "Codex CLI        (codex)" "Antigravity CLI  (agy)" "OpenCode         (opencode)" "Orca server       (orca-ide, layanan systemd + Tailscale)")
+  C_LABEL=("Claude Code      (claude)" "Codex CLI        (codex)" "Antigravity CLI  (agy)" "OpenCode         (opencode)" "Orca server       (orca-ide, systemd service + Tailscale)")
   C_ON=("$DO_CLAUDE" "$DO_CODEX" "$DO_AGY" "$DO_OPENCODE" "$DO_ORCA")
-  checklist "Pilih harness yang dipasang untuk user '$TARGET'" || { echo "Dibatalkan."; exit 1; }
+  checklist "Choose the harnesses to install for user '$TARGET'" || { echo "Cancelled."; exit 1; }
   DO_CLAUDE=${C_ON[0]}; DO_CODEX=${C_ON[1]}; DO_AGY=${C_ON[2]}; DO_OPENCODE=${C_ON[3]}; DO_ORCA=${C_ON[4]}
 fi
-[ $((DO_CLAUDE + DO_CODEX + DO_AGY + DO_OPENCODE + DO_ORCA)) -gt 0 ] || die "Tidak ada komponen yang dipilih."
+[ $((DO_CLAUDE + DO_CODEX + DO_AGY + DO_OPENCODE + DO_ORCA)) -gt 0 ] || die "No component selected."
 
-pick() { [ "$1" = 1 ] && echo ya || echo -; }
+pick() { [ "$1" = 1 ] && echo yes || echo -; }
 echo
-echo "User tujuan : $TARGET ($THOME)"
-echo "Komponen    : claude=$(pick $DO_CLAUDE) codex=$(pick $DO_CODEX) agy=$(pick $DO_AGY) opencode=$(pick $DO_OPENCODE) orca=$(pick $DO_ORCA)"
-[ "$DO_ORCA" = 1 ] && echo "Orca        : ${ORCA_VERSION:-terbaru}, port $ORCA_PORT, alamat pairing $(addr_default)"
+echo "Target user : $TARGET ($THOME)"
+echo "Components : claude=$(pick $DO_CLAUDE) codex=$(pick $DO_CODEX) agy=$(pick $DO_AGY) opencode=$(pick $DO_OPENCODE) orca=$(pick $DO_ORCA)"
+[ "$DO_ORCA" = 1 ] && echo "Orca       : ${ORCA_VERSION:-latest}, port $ORCA_PORT, pairing address $(addr_default)"
 if [ "$YES" = 0 ] && [ "$DRY" = 0 ]; then
-  [ -t 0 ] || die "Mode non-interaktif membutuhkan --yes."
-  read -rp "Lanjutkan? [y/N] " a; [ "${a:-n}" = y ] || { echo "Dibatalkan."; exit 1; }
+  [ -t 0 ] || die "Non-interactive mode requires --yes."
+  read -rp "Continue? [y/N] " a; [ "${a:-n}" = y ] || { echo "Cancelled."; exit 1; }
 fi
 
 # ---------------------------------------------------------------- prerequisites
 need=()
 for t in curl git tar sha256sum; do command -v "$t" >/dev/null 2>&1 || need+=("$t"); done
 if [ "${#need[@]}" -gt 0 ]; then
-  say "Prasyarat belum ada: ${need[*]}"
+  say "Missing prerequisites: ${need[*]}"
   if [ "$DRY" = 1 ]; then echo "    [dry-run] apt-get install -y curl git ca-certificates tar coreutils"
   elif command -v apt-get >/dev/null; then
     export DEBIAN_FRONTEND=noninteractive
     for i in 1 2 3; do apt-get install -y --fix-missing curl git ca-certificates tar coreutils && break
-      echo "apt gagal ($i/3), apt update lalu ulangi..."; apt-get update -y || true; sleep 3; done
-  else die "Pasang manual: ${need[*]}"; fi
+      echo "apt failed ($i/3), running apt update and retrying..."; apt-get update -y || true; sleep 3; done
+  else die "Install manually: ${need[*]}"; fi
 fi
 
 # PATH ~/.local/bin for login shells and non-interactive SSH (ssh host claude ...)
 ensure_path() {
-  say "Memastikan ~/.local/bin ada di PATH ($TARGET)"
-  if [ "$DRY" = 1 ]; then echo "    [dry-run] blok PATH di $THOME/.bashrc (paling atas) dan $THOME/.profile"; return 0; fi
+  say "Making sure ~/.local/bin is in PATH ($TARGET)"
+  if [ "$DRY" = 1 ]; then echo "    [dry-run] PATH block in $THOME/.bashrc (at the top) and $THOME/.profile"; return 0; fi
   local B='# BEGIN agents-path (install-agents.sh)
 case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$PATH" ;; esac
 # END agents-path'
@@ -237,50 +237,50 @@ ensure_path
 
 # ---------------------------------------------------------------- components
 if [ "$DO_CLAUDE" = 1 ]; then
-  step "Claude Code (installer resmi)" 'curl -fsSL https://claude.ai/install.sh | bash'
+  step "Claude Code (official installer)" 'curl -fsSL https://claude.ai/install.sh | bash'
 fi
 if [ "$DO_CODEX" = 1 ]; then
-  step "Codex CLI (installer resmi)" 'curl -fsSL https://chatgpt.com/codex/install.sh | sh'
+  step "Codex CLI (official installer)" 'curl -fsSL https://chatgpt.com/codex/install.sh | sh'
 fi
 if [ "$DO_AGY" = 1 ]; then
-  step "Antigravity CLI / agy (installer resmi)" 'curl -fsSL https://antigravity.google/cli/install.sh | bash'
+  step "Antigravity CLI / agy (official installer)" 'curl -fsSL https://antigravity.google/cli/install.sh | bash'
 fi
 
 if [ "$DO_OPENCODE" = 1 ]; then
   # XDG_BIN_DIR makes the installer put the binary in ~/.local/bin (not ~/.opencode/bin)
-  step "OpenCode (installer resmi)" 'mkdir -p "$HOME/.local/bin"; XDG_BIN_DIR="$HOME/.local/bin" curl -fsSL https://opencode.ai/install | XDG_BIN_DIR="$HOME/.local/bin" bash'
+  step "OpenCode (official installer)" 'mkdir -p "$HOME/.local/bin"; XDG_BIN_DIR="$HOME/.local/bin" curl -fsSL https://opencode.ai/install | XDG_BIN_DIR="$HOME/.local/bin" bash'
 fi
 
 install_orca() {
   local arch base tmp ok
   arch=$(uname -m | sed 's/x86_64/x64/; s/aarch64/arm64/')
-  case "$arch" in x64|arm64) ;; *) die "Arsitektur '$arch' tidak didukung build server Orca." ;; esac
+  case "$arch" in x64|arm64) ;; *) die "Architecture '$arch' is not supported by the Orca server build." ;; esac
   if [ -n "$ORCA_VERSION" ]; then base="https://github.com/stablyai/orca/releases/download/v$ORCA_VERSION"
   else base="https://github.com/stablyai/orca/releases/latest/download"; fi
-  say "Orca server-only ($arch, ${ORCA_VERSION:-terbaru}) -> /opt/orca-server"
+  say "Orca server-only ($arch, ${ORCA_VERSION:-latest}) -> /opt/orca-server"
   if [ "$DRY" = 1 ]; then
-    echo "    [dry-run] unduh $base/orca-server-linux-$arch.tar.gz + orca-server-sha256sums.txt"
-    echo "    [dry-run] sha256sum --check, ekstrak ke /opt/orca-server, symlink /usr/local/bin/orca-ide"
+    echo "    [dry-run] download $base/orca-server-linux-$arch.tar.gz + orca-server-sha256sums.txt"
+    echo "    [dry-run] sha256sum --check, extract to /opt/orca-server, symlink /usr/local/bin/orca-ide"
     echo "    [dry-run] loginctl enable-linger $TARGET; orca-ide serve service install --port $ORCA_PORT"
     return 0
   fi
   tmp=$(mktemp -d)
   ( cd "$tmp"
     curl -fsSLO "$base/orca-server-linux-$arch.tar.gz" -O "$base/orca-server-sha256sums.txt" \
-      || die "Unduhan Orca gagal (cek versi/jaringan)."
-    ok=$(sha256sum --check --ignore-missing orca-server-sha256sums.txt 2>&1) || { echo "$ok"; die "Checksum Orca TIDAK cocok. Dibatalkan."; }
-    echo "$ok" | grep -q ': OK' || die "Checksum Orca tidak memverifikasi file apa pun. Dibatalkan."
+      || die "Orca download failed (check the version/network)."
+    ok=$(sha256sum --check --ignore-missing orca-server-sha256sums.txt 2>&1) || { echo "$ok"; die "Orca checksum does NOT match. Aborted."; }
+    echo "$ok" | grep -q ': OK' || die "The Orca checksum did not verify any file. Aborted."
     echo "  checksum OK"
     mkdir -p new && tar -xzf "orca-server-linux-$arch.tar.gz" -C new --strip-components=1
-    [ -x new/bin/orca-ide ] || die "Isi tarball tidak berisi bin/orca-ide."
+    [ -x new/bin/orca-ide ] || die "The tarball does not contain bin/orca-ide."
   )
   if [ -d /opt/orca-server ]; then rm -rf /opt/orca-server.old; mv /opt/orca-server /opt/orca-server.old; fi
   mv "$tmp/new" /opt/orca-server
   rm -rf "$tmp" /opt/orca-server.old
   chmod -R go-w /opt/orca-server
   ln -sf /opt/orca-server/bin/orca-ide /usr/local/bin/orca-ide
-  say "Layanan Orca (systemd user, port $ORCA_PORT)"
-  loginctl enable-linger "$TARGET" || warn "enable-linger gagal; layanan berhenti saat user logout."
+  say "Orca service (systemd user, port $ORCA_PORT)"
+  loginctl enable-linger "$TARGET" || warn "enable-linger failed; the service stops when the user logs out."
   for _ in $(seq 1 15); do [ -S "/run/user/$TUID/bus" ] && break; sleep 1; done
   local env_u="XDG_RUNTIME_DIR=/run/user/$TUID DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$TUID/bus"
   runuser -u "$TARGET" -- env HOME="$THOME" $env_u /opt/orca-server/bin/orca-ide serve service uninstall >/dev/null 2>&1 || true
@@ -288,13 +288,13 @@ install_orca() {
     sleep 3
     runuser -u "$TARGET" -- env HOME="$THOME" $env_u /opt/orca-server/bin/orca-ide serve service status || true
     if ss -ltn 2>/dev/null | grep -qE ":$ORCA_PORT\b"; then
-      echo "Cek: Orca mendengarkan di port $ORCA_PORT. OK"
+      echo "Check: Orca is listening on port $ORCA_PORT. OK"
     else
-      warn "Port $ORCA_PORT belum mendengarkan. Cek: sudo -u $TARGET XDG_RUNTIME_DIR=/run/user/$TUID journalctl --user -n 30 --no-pager"
-      warn "atau jalankan manual sebagai $TARGET: orca-ide serve --pairing-address $(addr_default)"
+      warn "Port $ORCA_PORT is not listening yet. Check: sudo -u $TARGET XDG_RUNTIME_DIR=/run/user/$TUID journalctl --user -n 30 --no-pager"
+      warn "or run manually as $TARGET: orca-ide serve --pairing-address $(addr_default)"
     fi
   else
-    warn "Pemasangan layanan gagal (sesi systemd user belum siap?). Login SSH sebagai $TARGET lalu jalankan:"
+    warn "Service installation failed (is the systemd user session not ready?). SSH in as $TARGET and run:"
     warn "  orca-ide serve service install --port $ORCA_PORT --command /opt/orca-server/bin/orca-ide"
   fi
 }
@@ -302,43 +302,43 @@ if [ "$DO_ORCA" = 1 ]; then install_orca; fi
 
 # ---------------------------------------------------------------- summary
 echo
-say "Hasil"
+say "Result"
 if [ "$DRY" = 1 ]; then
-  echo "(dry-run: tidak ada yang dipasang)"
+  echo "(dry-run: nothing was installed)"
 else
   printf '%-14s %s\n' claude "$(ver_of claude)" codex "$(ver_of codex)" agy "$(ver_of agy)" opencode "$(ver_of opencode)"
   [ "$DO_ORCA" = 1 ] && printf '%-14s %s\n' orca-ide "$(/opt/orca-server/bin/orca-ide --version 2>&1 | head -n1 || echo '-')"
   for c in claude codex agy opencode; do
     eval "d=\$DO_$(echo "$c" | tr a-z A-Z)"
-    [ "${d:-0}" = 1 ] && [ "$(ver_of "$c")" = "-" ] && warn "$c belum ditemukan di PATH. Buka sesi SSH baru (atau: source ~/.bashrc) lalu cek lagi."
+    [ "${d:-0}" = 1 ] && [ "$(ver_of "$c")" = "-" ] && warn "$c not found in PATH. Open a new SSH session (or: source ~/.bashrc) and check again."
   done
 fi
 
 ADDR="$(addr_default)"
 if [ "$PAIR" = 1 ] && [ "$DO_ORCA" = 1 ] && [ "$DRY" = 0 ]; then
-  say "Tautan pairing Orca (rahasia: siapa pun yang punya tautan ini bisa mengakses server)"
-  runuser -u "$TARGET" -- env HOME="$THOME" XDG_RUNTIME_DIR="/run/user/$TUID" /opt/orca-server/bin/orca-ide pair --address "$ADDR" || warn "Gagal membuat tautan; coba manual (di bawah)."
+  say "Orca pairing link (secret: anyone with this link can access the server)"
+  runuser -u "$TARGET" -- env HOME="$THOME" XDG_RUNTIME_DIR="/run/user/$TUID" /opt/orca-server/bin/orca-ide pair --address "$ADDR" || warn "Failed to create the link; try manually (below)."
 fi
 
 cat <<EOF
 
-LOGIN (sekali per alat, sebagai '$TARGET' di sesi SSH; server tanpa browser)
-  Claude Code : claude              -> pilih login, buka URL di browser Mac, tempel kode ke terminal
-  Codex       : codex login --device-auth   -> buka URL di Mac, masukkan kode perangkat
-  agy         : agy                 -> mendeteksi SSH, cetak URL; tempel kode dari browser
-                (tanpa keyring/desktop: pakai GEMINI_API_KEY + "modelProvider": "gemini" di
-                 ~/.gemini/antigravity-cli/settings.json, atau AGY_ADC_AUTH=true)
-  OpenCode    : opencode auth login   -> pilih provider, ikuti langkahnya (atau isi API key)
-  Git/GitHub  : jalankan github-ssh-setup.sh bila belum
+LOGIN (once per tool, as '$TARGET' in an SSH session; the server has no browser)
+  Claude Code : claude              -> choose login, open the URL in the Mac browser, paste the code into the terminal
+  Codex       : codex login --device-auth   -> open the URL on the Mac, enter the device code
+  agy         : agy                 -> detects SSH, prints a URL; paste the code from the browser
+                (without keyring/desktop: use GEMINI_API_KEY + "modelProvider": "gemini" in
+                 ~/.gemini/antigravity-cli/settings.json, or AGY_ADC_AUTH=true)
+  OpenCode    : opencode auth login   -> pick a provider, follow the steps (or enter an API key)
+  Git/GitHub  : run github-ssh-setup.sh if you have not yet
 
-ORCA (agen jalan di server, UI di Mac)
-  1. Mac & server satu tailnet. Di Mac pasang aplikasi Orca.
-  2. Di server buat tautan:  orca-ide pair --address $ADDR
-  3. Mac: Settings -> Remote Orca Servers -> Add server -> tempel tautan -> Connect
-  4. Login agen di SERVER (login di laptop tidak terbawa): claude / codex di atas,
-     atau akun Orca: orca-ide account add --agent claude  |  --agent codex
-  Cabut akses : orca-ide pair devices --environment local ; orca-ide pair revoke ID --environment local
-  Status      : sudo $0 --status
+ORCA (agents run on the server, UI on the Mac)
+  1. Mac and server on the same tailnet. Install the Orca app on the Mac.
+  2. On the server create a link:  orca-ide pair --address $ADDR
+  3. Mac: Settings -> Remote Orca Servers -> Add server -> paste the link -> Connect
+  4. Log the agents in on the SERVER (a laptop login does not carry over): claude / codex above,
+     or an Orca account: orca-ide account add --agent claude  |  --agent codex
+  Revoke access : orca-ide pair devices --environment local ; orca-ide pair revoke ID --environment local
+  Status        : sudo $0 --status
 
-PERBARUI : jalankan ulang skrip ini (Orca: ganti /opt/orca-server dan layanan dipasang ulang).
+UPDATE : run this script again (Orca: /opt/orca-server is replaced and the service is reinstalled).
 EOF
