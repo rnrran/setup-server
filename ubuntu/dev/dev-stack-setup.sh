@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # dev-stack-setup.sh
-# Siapkan server Ubuntu/Debian untuk proyek Laravel + Node.js:
-# Docker, Nginx, PHP (+ekstensi), Composer, nvm/Node, database opsional.
-# Bisa dijalankan sebagai root ATAU user biasa yang punya sudo.
+# Set up an Ubuntu/Debian server for Laravel + Node.js projects:
+# Docker, Nginx, PHP (+extensions), Composer, nvm/Node, optional database.
+# Can be run as root OR as a regular user with sudo.
 set -euo pipefail
 
 usage() {
@@ -72,7 +72,7 @@ case "$DB" in none|mariadb|mysql|postgres) ;; *) echo "--db harus none|mariadb|m
 if [ -n "$PHPVER" ] && ! [[ "$PHPVER" =~ ^[0-9]+\.[0-9]+$ ]]; then echo "--php harus berformat 8.3"; exit 1; fi
 if [ -n "$TARGET_USER" ] && ! [[ "$TARGET_USER" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]]; then echo "Nama user tidak valid: $TARGET_USER"; exit 1; fi
 
-# ---- Root atau sudo
+# ---- Root or sudo
 if [ "$(id -u)" -eq 0 ]; then
   SUDO=""
 else
@@ -90,7 +90,7 @@ export DEBIAN_FRONTEND=noninteractive
 
 log() { printf '\n\033[1;32m==> %s\033[0m\n' "$*"; }
 
-# apt install dengan retry: bila ada paket 404 (indeks basi), jalankan apt update lalu coba lagi
+# apt install with retry: on a 404 (stale index), run apt update and try again
 apt_install() {
   local i
   for i in 1 2 3; do
@@ -102,7 +102,7 @@ apt_install() {
   return 1
 }
 
-# ---- Tentukan user target (untuk nvm dan grup docker)
+# ---- Determine the target user (for nvm and the docker group)
 [ -n "$TARGET_USER" ] || TARGET_USER="${SUDO_USER:-$(id -un)}"
 if ! id "$TARGET_USER" >/dev/null 2>&1; then
   if [ "$CREATE_USER" = 1 ]; then
@@ -118,11 +118,11 @@ if [ "$TARGET_USER" = "root" ]; then
 fi
 echo "User target: $TARGET_USER ($TARGET_HOME)"
 
-run_as_target() {  # jalankan perintah sebagai user target (login shell)
+run_as_target() {  # run a command as the target user (login shell)
   if [ "$(id -un)" = "$TARGET_USER" ]; then bash -lc "$1"; else su - "$TARGET_USER" -c "$1"; fi
 }
 
-# ---------------------------------------------------------------- 1. Dasar
+# ---------------------------------------------------------------- 1. Base
 log "1/7 Paket dasar"
 $SUDO apt-get update -y
 apt_install ca-certificates curl gnupg git unzip zip build-essential \
@@ -215,7 +215,7 @@ $SUDO install -m 0755 "$TMP/composer" /usr/local/bin/composer
 # -------------------------------------------------------------- 7. nvm/Node
 log "7/7 nvm dan Node (untuk user: $TARGET_USER)"
 
-# Skrip langkah nvm dijalankan sebagai user target (nvm bersifat per user)
+# The nvm step script runs as the target user (nvm is per-user)
 NVM_STEP="$TMP/nvm-step.sh"
 cat > "$NVM_STEP" <<'NVMEOF'
 #!/usr/bin/env bash
@@ -262,7 +262,7 @@ NVMEOF
 chmod 755 "$NVM_STEP"
 run_as_target "bash '$NVM_STEP' '$NODEV'"
 
-# ---------------------------------------------------------------- Ringkasan
+# ---------------------------------------------------------------- Summary
 log "Ringkasan"
 php -v | head -n1
 composer --version 2>/dev/null | head -n1 || true
