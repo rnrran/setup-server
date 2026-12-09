@@ -5,45 +5,45 @@ set -euo pipefail
 
 usage() {
 cat <<'EOF'
-install-agents.sh - pasang harness agent coding di server headless
+install-agents.sh - install coding agent harnesses on a headless server
 
-PENGGUNAAN
-  ./install-agents.sh [opsi]          (sebagai root, atau user biasa: otomatis sudo)
+USAGE
+  ./install-agents.sh [options]          (as root, or as a regular user: sudo is automatic)
 
-TANPA OPSI di terminal -> daftar centang (panah, spasi = pilih, Enter = lanjut).
+WITHOUT OPTIONS in a terminal -> checklist (arrows, space = select, Enter = continue).
 
-KOMPONEN
-  claude   Claude Code      installer resmi (https://claude.ai/install.sh) -> ~/.local/bin/claude
-  codex    Codex CLI        installer resmi (https://chatgpt.com/codex/install.sh)
-  agy      Antigravity CLI  installer resmi (https://antigravity.google/cli/install.sh) -> ~/.local/bin/agy
-  opencode OpenCode         installer resmi (https://opencode.ai/install) -> ~/.local/bin/opencode
-  orca     Orca server      build server-only (tarball GitHub, diverifikasi sha256) -> /opt/orca-server,
-                            jalan sebagai layanan systemd milik user; dipasangkan dari Orca di Mac lewat Tailscale
+COMPONENTS
+  claude   Claude Code      official installer (https://claude.ai/install.sh) -> ~/.local/bin/claude
+  codex    Codex CLI        official installer (https://chatgpt.com/codex/install.sh)
+  agy      Antigravity CLI  official installer (https://antigravity.google/cli/install.sh) -> ~/.local/bin/agy
+  opencode OpenCode         official installer (https://opencode.ai/install) -> ~/.local/bin/opencode
+  orca     Orca server      server-only build (GitHub tarball, sha256 verified) -> /opt/orca-server,
+                            runs as a systemd service owned by the user; paired from Orca on the Mac over Tailscale
 
-OPSI
-  -h, --help            Tampilkan bantuan ini
-  --user NAMA           User tujuan (default: SUDO_USER, lalu user saat ini). Tidak boleh root.
-  --only LIST           Hanya komponen ini, pisah koma (mis. --only claude,codex)
+OPTIONS
+  -h, --help            Show this help
+  --user NAME           Target user (default: SUDO_USER, then the current user). Must not be root.
+  --only LIST           Only these components, comma-separated (e.g. --only claude,codex)
   --skip-claude | --skip-codex | --skip-agy | --skip-opencode | --skip-orca
-  --orca-version VER    Pasang Orca versi tertentu (mis. 1.2.3). Default: terbaru
-  --orca-port PORT      Port layanan Orca (default 6768)
-  --orca-address ADDR   Alamat untuk tautan pairing (default: IP Tailscale, lalu hostname)
-  --pair                Buat tautan pairing Orca di akhir (tautan = kunci akses, jangan dibagikan)
-  --no-tui              Matikan daftar centang
-  --dry-run             Tampilkan langkah tanpa mengubah apa pun
-  -y, --yes             Jangan tanya konfirmasi
-  --status              Tampilkan versi/lokasi tiap komponen dan status layanan Orca
+  --orca-version VER    Install a specific Orca version (e.g. 1.2.3). Default: latest
+  --orca-port PORT      Orca service port (default 6768)
+  --orca-address ADDR   Address for the pairing link (default: Tailscale IP, then hostname)
+  --pair                Create an Orca pairing link at the end (the link is an access key, do not share it)
+  --no-tui              Disable the checklist
+  --dry-run             Show the steps without changing anything
+  -y, --yes             Do not ask for confirmation
+  --status              Show the version/location of each component and the Orca service status
 
-CONTOH
+EXAMPLES
   ./install-agents.sh
   ./install-agents.sh --only claude,codex,agy -y
   ./install-agents.sh --only orca --orca-address 100.64.237.6 --pair
   ./install-agents.sh --user rnrran --dry-run
 
-CATATAN
-  - Semua alat dipasang SEBAGAI user tujuan (bukan root), supaya konfigurasi dan login ada di home user itu.
-  - Menjalankan ulang = memperbarui ke versi terbaru (installer resmi bersifat idempoten).
-  - Skrip ini tidak melakukan login. Lihat panduan login headless di akhir output.
+NOTES
+  - Everything is installed AS the target user (not root), so config and logins live in that user's home.
+  - Running again = updating to the latest version (the official installers are idempotent).
+  - This script does not log in. See the headless login guide at the end of the output.
 EOF
 }
 
