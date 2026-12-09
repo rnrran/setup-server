@@ -4,8 +4,8 @@
 
 Kumpulan skrip setup server Ubuntu, dijalankan lewat satu skrip utama.
 
-> Catatan: komentar di skrip dan README utama memakai bahasa Inggris. Teks bantuan
-> dan pesan yang dicetak skrip saat berjalan saat ini masih berbahasa Indonesia.
+> Catatan: komentar skrip, teks `--help`, dan README utama memakai bahasa Inggris. Pesan
+> progres dan status yang dicetak tiap skrip saat berjalan masih berbahasa Indonesia.
 
 ## Mulai cepat
 
