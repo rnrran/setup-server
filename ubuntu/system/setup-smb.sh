@@ -5,54 +5,54 @@ set -euo pipefail
 
 usage() {
 cat <<'EOF'
-setup-smb.sh - bagikan folder atau disk server lewat SMB (Samba) ke MacBook
+setup-smb.sh - share a server folder or disk over SMB (Samba) to a MacBook
 
-PENGGUNAAN
-  ./setup-smb.sh [opsi]            (sebagai root, atau user biasa: otomatis sudo)
+USAGE
+  ./setup-smb.sh [options]            (as root, or as a regular user: sudo is automatic)
 
-TANPA OPSI di terminal -> menu panah: pilih lokasi disk/folder, nama share,
-user, akses (Tailscale/LAN), baca-tulis atau baca saja. Bila sudah ada share
-yang dipasang skrip ini, menu awal menawarkan: buat baru, ubah/timpa salah satu
-(nilai lama jadi pilihan awal), atau hapus.
+WITHOUT OPTIONS in a terminal -> arrow-key menu: pick the disk/folder location, share name,
+user, access (Tailscale/LAN), read-write or read-only. If shares installed by this script
+already exist, the first menu offers: create new, edit/overwrite one
+(old values become the initial choices), or remove.
 
-OPSI
-  -h, --help          Tampilkan bantuan ini
-  --path DIR          Folder yang dibagikan (dibuat bila belum ada)
-  --name NAMA         Nama share di Finder (huruf/angka/_-, maks 32)
-  --user NAMA         User Linux yang boleh akses (boleh diulang). Harus sudah ada.
+OPTIONS
+  -h, --help          Show this help
+  --path DIR          Folder to share (created if it does not exist)
+  --name NAME         Share name in Finder (letters/digits/_-, max 32)
+  --user NAME         Linux user allowed to access (can be repeated). Must already exist.
   --access MODE       tailscale (default) | lan | both
-  --read-only         Share hanya-baca
-  --fix-perms         Terapkan grup/izin SECARA REKURSIF ke isi folder (default: hanya folder atas)
-  --replace-config    Izinkan mengganti smb.conf yang sudah punya share lain (dicadangkan)
-  --no-tui            Matikan menu panah
-  --dry-run           Tampilkan konfigurasi yang akan dibuat, tanpa mengubah apa pun
-  -y, --yes           Jangan tanya konfirmasi
-  --read-write        Paksa share baca-tulis (berguna bersama --edit)
-  --list              Daftar share yang sudah dipasang skrip ini (path, user, mode, akses)
-  --edit NAMA         Muat konfigurasi share NAMA yang ada lalu TIMPA (opsi lain menimpa nilai lama)
-  --remove NAMA       Hapus share NAMA dari konfigurasi (data TIDAK dihapus)
-  --status            Tampilkan share, pengguna Samba, dan port yang aktif
+  --read-only         Read-only share
+  --fix-perms         Apply group/permissions RECURSIVELY to the folder contents (default: top folder only)
+  --replace-config    Allow replacing an smb.conf that already has other shares (backed up)
+  --no-tui            Disable the arrow-key menu
+  --dry-run           Show the configuration that would be created, change nothing
+  -y, --yes           Do not ask for confirmation
+  --read-write        Force a read-write share (useful together with --edit)
+  --list              List shares installed by this script (path, user, mode, access)
+  --edit NAME         Load the existing configuration of share NAME and OVERWRITE it (other options override old values)
+  --remove NAME       Remove share NAME from the configuration (data is NOT deleted)
+  --status            Show shares, Samba users, and active ports
 
-CONTOH
+EXAMPLES
   ./setup-smb.sh
   ./setup-smb.sh --path /mnt/data --name Data --user rnrran
-  ./setup-smb.sh --path /srv/samba/proyek --name Proyek --user budi --user siti --access both
+  ./setup-smb.sh --path /srv/samba/projects --name Projects --user alice --user bob --access both
   ./setup-smb.sh --list
-  ./setup-smb.sh --edit Data --read-only -y      # timpa share Data jadi hanya-baca
+  ./setup-smb.sh --edit Data --read-only -y      # overwrite share Data as read-only
   ./setup-smb.sh --remove Data
 
-KEAMANAN (bawaan)
-  - Akses dibatasi ke rentang Tailscale (hosts allow); bila ufw aktif, port 445 hanya dibuka
-    pada tailscale0. Catatan: dengan Tailscale, Samba mendengarkan semua alamat (wildcard)
-    karena Samba tidak andal mengikat ke tailscale0; PASTIKAN ufw/firewall aktif.
-  - Tanpa guest/anonim; SMB3 minimum; enkripsi SMB diminta bila klien mendukung
-  - NetBIOS dan printer dimatikan
-  - Akun root TIDAK dibagikan lewat SMB (login SMB memakai user biasa)
-  - smb.conf lama dicadangkan; konfigurasi divalidasi (testparm) sebelum dipakai
+SECURITY (defaults)
+  - Access is limited to the Tailscale range (hosts allow); if ufw is active, port 445 is only opened
+    on tailscale0. Note: with Tailscale, Samba listens on all addresses (wildcard)
+    because Samba does not reliably bind to tailscale0; MAKE SURE ufw/firewall is active.
+  - No guest/anonymous access; SMB3 minimum; SMB encryption requested when the client supports it
+  - NetBIOS and printers are disabled
+  - The root account is NOT shared over SMB (SMB logins use regular users)
+  - The old smb.conf is backed up; the configuration is validated (testparm) before use
 
-DI MAC
-  Finder -> Go -> Connect to Server (Cmd+K) -> smb://NAMA-ATAU-IP-TAILSCALE/NAMASHARE
-  Login dengan user Linux + password SAMBA (terpisah dari password login).
+ON THE MAC
+  Finder -> Go -> Connect to Server (Cmd+K) -> smb://TAILSCALE-NAME-OR-IP/SHARENAME
+  Log in with the Linux user + the SAMBA password (separate from the login password).
 EOF
 }
 
