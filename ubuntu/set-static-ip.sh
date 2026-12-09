@@ -1,0 +1,475 @@
+#!/usr/bin/env bash
+# set-static-ip.sh - atur IPv4 statis lewat netplan (Ubuntu), dengan pengaman rollback
+set -euo pipefail
+
+usage() {
+cat <<'EOF'
+set-static-ip.sh - atur IPv4 statis lewat /etc/netplan dengan aman
+
+PENGGUNAAN
+  sudo ./set-static-ip.sh [opsi]
+
+MODE INTERAKTIF (tanpa opsi di terminal)
+  Menu dengan tombol panah: pilih antarmuka fisik -> ketik IP -> atur prefix
+  (/8 sampai /30, netmask dan rentang host tampil langsung) -> gateway -> DNS ->
+  cara menerapkan. Tombol: ↑/↓ pilih, ←/→ ubah prefix, Enter ok, q/Esc batal.
+
+OPSI
+  -h, --help          Tampilkan bantuan ini
+  --list              Tampilkan antarmuka jaringan dan konfigurasi saat ini, lalu keluar
+  --iface NAMA        Antarmuka (mis. eth0, enp3s0). Default: yang dipakai rute default
+  --ip CIDR           Alamat statis dengan prefix, mis. 192.168.1.50/24
+  --gw ALAMAT         Gateway, mis. 192.168.1.1
+  --dns A,B           DNS dipisah koma (default: DNS saat ini, atau 1.1.1.1,8.8.8.8)
+  --file NAMA         Nama file netplan (default: 99-static-ip.yaml)
+  --dry-run           Hanya tampilkan YAML yang akan dibuat, tanpa mengubah apa pun
+  --no-tui            Matikan menu panah; pakai pertanyaan teks biasa
+  -y, --yes           Jangan tanya konfirmasi
+  --remote-safe       Mode aman untuk SSH: terapkan, lalu rollback OTOMATIS dalam
+                      --timeout detik kecuali Anda menjalankan --confirm dari IP baru
+  --timeout N         Detik (default 120 untuk 'netplan try', 300 untuk --remote-safe)
+  --confirm           Batalkan rollback otomatis (setelah --remote-safe berhasil)
+  --restore           Kembalikan konfigurasi dari cadangan terakhir
+
+CONTOH
+  sudo ./set-static-ip.sh --list
+  sudo ./set-static-ip.sh                      # menu interaktif (panah)
+  sudo ./set-static-ip.sh --ip 192.168.1.50/24 --gw 192.168.1.1 --dns 1.1.1.1,8.8.8.8
+  sudo ./set-static-ip.sh --ip 192.168.1.60/24 --gw 192.168.1.1 --remote-safe
+  sudo ./set-static-ip.sh --confirm            # dari IP baru, bila sudah terhubung
+
+CARA KERJA & KESELAMATAN
+  1. Mendeteksi nilai saat ini sebagai default dan memvalidasi input (IP, subnet, gateway).
+  2. Mencadangkan semua file /etc/netplan/*.yaml ke /root/netplan-backup/<waktu>/
+  3. Menulis SATU file 'overlay' (izin 600) yang hanya mengubah antarmuka target.
+     File netplan lama TIDAK dihapus/dipindah: netplan menggabungkan semuanya, sehingga
+     pengaturan lain (match/set-name, access-point Wi-Fi, antarmuka lain) tetap utuh.
+     Nama file 99-* dipilih agar dibaca terakhir dan menimpa 'dhcp4: true' sebelumnya.
+  4. Mode biasa  : 'netplan try' - otomatis kembali bila Anda tidak menekan ENTER.
+                   Cocok dari konsol/monitor, atau bila IP tidak berubah.
+     --remote-safe: untuk SSH saat IP BERUBAH; koneksi akan putus, sambung lagi ke IP
+                   baru, lalu jalankan --confirm sebelum waktu habis. Bila tidak,
+                   konfigurasi lama dipulihkan otomatis.
+  5. Antarmuka Wi-Fi didukung (bagian 'wifis'); SSID dan password tetap dari file lama.
+     Antarmuka virtual (tailscale0, docker0, br-*, veth*, virbr*) ditolak.
+
+TIPS
+  - Pilih IP di luar rentang DHCP router, atau buat reservasi di router.
+  - Pada VPS, pastikan IP/gateway sesuai panel penyedia; salah isi = server tak terjangkau.
+  - Server di Wi-Fi? Pertimbangkan kabel Ethernet atau reservasi DHCP di router; IP statis di Wi-Fi
+    tetap bisa, tetapi jika SSID/password berubah koneksi akan putus.
+EOF
+}
+
+IFACE=""; IPCIDR=""; GW=""; DNS=""; FILE_NAME="99-static-ip.yaml"
+DRY=0; YES=0; NO_TUI=0; REMOTE=0; TIMEOUT=""; DO_CONFIRM=0; DO_RESTORE=0; DO_LIST=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -h|--help) usage; exit 0 ;;
+    --list) DO_LIST=1 ;;
+    --iface) shift; IFACE="${1:?--iface butuh nilai}" ;;
+    --ip) shift; IPCIDR="${1:?--ip butuh nilai}" ;;
+    --gw) shift; GW="${1:?--gw butuh nilai}" ;;
+    --dns) shift; DNS="${1:?--dns butuh nilai}" ;;
+    --file) shift; FILE_NAME="${1:?--file butuh nilai}" ;;
+    --dry-run) DRY=1 ;;
+    --no-tui) NO_TUI=1 ;;
+    -y|--yes) YES=1 ;;
+    --remote-safe) REMOTE=1 ;;
+    --timeout) shift; TIMEOUT="${1:?--timeout butuh nilai}" ;;
+    --confirm) DO_CONFIRM=1 ;;
+    --restore) DO_RESTORE=1 ;;
+    *) echo "Opsi tidak dikenal: $1"; echo; usage; exit 1 ;;
+  esac
+  shift
+done
+
+[[ "$FILE_NAME" =~ ^[A-Za-z0-9._-]+\.yaml$ ]] || { echo "--file harus berakhiran .yaml dan hanya berisi huruf/angka/._-"; exit 1; }
+[ -z "$TIMEOUT" ] || [[ "$TIMEOUT" =~ ^[0-9]+$ ]] || { echo "--timeout harus angka (detik)"; exit 1; }
+
+NETPLAN_DIR=/etc/netplan
+OUR_FILE="$NETPLAN_DIR/$FILE_NAME"
+STATE_DIR=/var/lib/netplan-static
+STATE_FILE="$STATE_DIR/last_backup"
+TIMER_UNIT=netplan-static-rollback
+
+say() { printf '\033[1;32m==> %s\033[0m\n' "$*"; }
+warn() { printf '\033[1;33m!!  %s\033[0m\n' "$*"; }
+die() { printf '\033[1;31mERR %s\033[0m\n' "$*" >&2; exit 1; }
+
+# ---------------------------------------------------------------- deteksi
+detect() {
+  command -v ip >/dev/null || return 0
+  D_IFACE=$(ip -4 route show default 2>/dev/null | awk '{for(i=1;i<NF;i++) if($i=="dev"){print $(i+1); exit}}')
+  D_GW=$(ip -4 route show default 2>/dev/null | awk '{for(i=1;i<NF;i++) if($i=="via"){print $(i+1); exit}}')
+  local use="${IFACE:-${D_IFACE:-}}"
+  D_CIDR=""; D_DNS=""
+  if [ -n "$use" ]; then
+    D_CIDR=$(ip -4 -o addr show dev "$use" scope global 2>/dev/null | awk '{print $4; exit}')
+    if command -v resolvectl >/dev/null; then
+      D_DNS=$(resolvectl dns "$use" 2>/dev/null | sed 's/^[^:]*: *//' | grep -oE '([0-9]{1,3}\.){3}[0-9]{1,3}' | paste -sd, - || true)
+    fi
+  fi
+}
+D_IFACE=""; D_GW=""; D_CIDR=""; D_DNS=""
+detect || true
+
+if [ "$DO_LIST" = 1 ]; then
+  echo "Antarmuka:"; ip -br -4 addr 2>/dev/null || true
+  echo; echo "Rute default:"; ip -4 route show default 2>/dev/null || true
+  echo; echo "File netplan:"; ls -l "$NETPLAN_DIR"/*.yaml 2>/dev/null || echo "  (tidak ada)"
+  echo; echo "Terdeteksi -> iface=${D_IFACE:-?} ip=${D_CIDR:-?} gw=${D_GW:-?} dns=${D_DNS:-?}"
+  exit 0
+fi
+
+[ "$(id -u)" -eq 0 ] || die "Jalankan sebagai root: sudo $0 ..."
+
+# ---------------------------------------------------------------- restore
+do_restore() {
+  [ -f "$STATE_FILE" ] || die "Tidak ada cadangan tercatat ($STATE_FILE)."
+  local bk; bk=$(cat "$STATE_FILE")
+  [ -d "$bk" ] || die "Folder cadangan tidak ditemukan: $bk"
+  say "Memulihkan dari $bk"
+  rm -f "$OUR_FILE"
+  shopt -s nullglob
+  local f; for f in "$bk"/*.yaml; do cp -p "$f" "$NETPLAN_DIR/"; done
+  shopt -u nullglob
+  netplan apply
+  say "Selesai. Konfigurasi lama diterapkan."
+}
+
+if [ "$DO_CONFIRM" = 1 ]; then
+  systemctl stop "$TIMER_UNIT.timer" "$TIMER_UNIT.service" 2>/dev/null || true
+  say "Rollback otomatis DIBATALKAN. Konfigurasi baru dipertahankan."
+  exit 0
+fi
+if [ "$DO_RESTORE" = 1 ]; then
+  systemctl stop "$TIMER_UNIT.timer" 2>/dev/null || true
+  do_restore; exit 0
+fi
+
+if [ -n "$IPCIDR" ] && [[ "$IPCIDR" != */* ]]; then die "--ip harus berformat CIDR, mis. 192.168.1.50/24"; fi
+
+# ================================================================ TUI (menu panah)
+SYSFS_NET="${SYSFS_NET:-/sys/class/net}"
+TUI=0; TUI_USED=0; MENU_SEL=0; PICK_PREFIX=24
+if [ "$NO_TUI" = 0 ] && [ "$YES" = 0 ] && [ -t 0 ] && [ -t 1 ]; then TUI=1; fi
+cursor_show() { printf '\033[?25h'; }
+trap cursor_show EXIT
+
+# menu "Judul" indeks_awal item...   -> MENU_SEL ; return 1 bila dibatalkan
+menu() {
+  local title="$1" sel="$2"; shift 2
+  local -a items=("$@"); local n=${#items[@]} i key rest
+  if ! [ "$sel" -ge 0 ] 2>/dev/null || [ "$sel" -ge "$n" ]; then sel=0; fi
+  printf '\n\033[1m%s\033[0m\n\033[2m(↑/↓ pilih, Enter konfirmasi, q batal)\033[0m\n' "$title"
+  printf '\033[?25l'
+  while true; do
+    for i in "${!items[@]}"; do
+      if [ "$i" -eq "$sel" ]; then printf '\033[2K\033[7m ❯ %s \033[0m\n' "${items[$i]}"
+      else printf '\033[2K    %s\n' "${items[$i]}"; fi
+    done
+    IFS= read -rsn1 key || key=q
+    if [ "$key" = $'\e' ]; then rest=""; IFS= read -rsn2 -t 0.05 rest || true; key="$key$rest"; fi
+    case "$key" in
+      $'\e[A'|k) sel=$(( (sel - 1 + n) % n )) ;;
+      $'\e[B'|j) sel=$(( (sel + 1) % n )) ;;
+      '') break ;;
+      q|Q|$'\e') printf '\033[?25h'; return 1 ;;
+      [1-9]) if [ "$key" -le "$n" ]; then sel=$((key - 1)); fi ;;
+    esac
+    printf '\033[%dA' "$n"
+  done
+  printf '\033[?25h'
+  MENU_SEL=$sel
+}
+
+ip2int() { local a b c d; IFS=. read -r a b c d <<<"$1"; echo $(( (a<<24)|(b<<16)|(c<<8)|d )); }
+int2ip() { echo "$(( ($1>>24)&255 )).$(( ($1>>16)&255 )).$(( ($1>>8)&255 )).$(( $1&255 ))"; }
+
+# prefix_picker IP prefix_awal  -> PICK_PREFIX ; return 1 bila dibatalkan
+prefix_picker() {
+  local ip="$1" p="$2" key rest m net bc hosts ipi
+  if ! [ "$p" -ge 8 ] 2>/dev/null || [ "$p" -gt 30 ]; then p=24; fi
+  ipi=$(ip2int "$ip")
+  printf '\n\033[1mPrefix subnet untuk %s\033[0m\n\033[2m(←/→ atau ↑/↓ ubah prefix, Enter ok, q batal)\033[0m\n' "$ip"
+  printf '\033[?25l'
+  while true; do
+    m=$(( (0xFFFFFFFF << (32 - p)) & 0xFFFFFFFF ))
+    net=$(( ipi & m )); bc=$(( net | (~m & 0xFFFFFFFF) )); hosts=$(( (1 << (32 - p)) - 2 ))
+    printf '\r\033[2K\033[7m ❮ /%-2s ❯ \033[0m netmask %s | jaringan %s/%s | host %s - %s (%s)' \
+      "$p" "$(int2ip $m)" "$(int2ip $net)" "$p" "$(int2ip $((net + 1)))" "$(int2ip $((bc - 1)))" "$hosts"
+    IFS= read -rsn1 key || key=q
+    if [ "$key" = $'\e' ]; then rest=""; IFS= read -rsn2 -t 0.05 rest || true; key="$key$rest"; fi
+    case "$key" in
+      $'\e[C'|$'\e[A'|+|=|l) if [ "$p" -lt 30 ]; then p=$((p + 1)); fi ;;
+      $'\e[D'|$'\e[B'|-|_|h) if [ "$p" -gt 8 ]; then p=$((p - 1)); fi ;;
+      '') break ;;
+      q|Q|$'\e') printf '\n\033[?25h'; return 1 ;;
+    esac
+  done
+  printf '\n\033[?25h'
+  PICK_PREFIX=$p
+}
+
+# prompt_valid VAR "Label" default validator_fn   (ulang sampai valid)
+prompt_valid() {
+  local var="$1" label="$2" def="$3" fn="$4" val
+  while true; do
+    read -rp "$label${def:+ [$def]}: " val
+    val="${val:-$def}"
+    if [ -n "$val" ] && "$fn" "$val"; then printf -v "$var" '%s' "$val"; return 0; fi
+    warn "Nilai tidak valid, coba lagi."
+  done
+}
+v_ip()  { python3 -c 'import ipaddress,sys; i=ipaddress.ip_interface(sys.argv[1]); sys.exit(0 if i.version==4 else 1)' "$1" 2>/dev/null; }
+v_gw()  { python3 -c 'import ipaddress,sys; i=ipaddress.ip_interface(sys.argv[1]); g=ipaddress.ip_address(sys.argv[2]); sys.exit(0 if (g.version==4 and g in i.network and g!=i.ip) else 1)' "$IPCIDR" "$1" 2>/dev/null; }
+first_host() { python3 -c 'import ipaddress,sys; i=ipaddress.ip_interface(sys.argv[1]); h=list(i.network.hosts()); print(next((x for x in h if x!=i.ip), h[0]))' "$1"; }
+
+# Daftar NIC fisik (antarmuka virtual tidak punya /sys/class/net/X/device)
+NIC_NAMES=(); NIC_LABELS=()
+list_nics() {
+  local d n type state addr mark
+  NIC_NAMES=(); NIC_LABELS=()
+  for d in "$SYSFS_NET"/*; do
+    [ -e "$d" ] || continue
+    n=$(basename "$d")
+    [ -e "$d/device" ] || continue
+    type="Ethernet"
+    if [ -d "$d/wireless" ] || [ -d "$d/phy80211" ]; then type="Wi-Fi"; fi
+    state=$(cat "$d/operstate" 2>/dev/null || echo "?")
+    addr=$(ip -4 -o addr show dev "$n" scope global 2>/dev/null | awk '{print $4; exit}')
+    mark=""; if [ "$n" = "$D_IFACE" ]; then mark="  <- rute default"; fi
+    NIC_NAMES+=("$n")
+    NIC_LABELS+=("$(printf '%-18s %-9s %-8s %-19s%s' "$n" "$type" "${state^^}" "${addr:-(tanpa IPv4)}" "$mark")")
+  done
+}
+
+interactive_ok() { [ -t 0 ] && { [ "$YES" = 0 ] || [ "$TUI_USED" = 1 ]; }; }
+
+# ---------------------------------------------------------------- input
+ask() {  # ask VAR "pertanyaan" default   (mode teks biasa)
+  local var="$1" q="$2" def="${3:-}" val=""
+  if [ -n "${!var}" ]; then return 0; fi
+  if [ -t 0 ] && [ "$YES" = 0 ]; then
+    read -rp "$q${def:+ [$def]}: " val
+    printf -v "$var" '%s' "${val:-$def}"
+  else
+    printf -v "$var" '%s' "$def"
+  fi
+}
+
+if [ "$TUI" = 1 ]; then
+  command -v python3 >/dev/null || die "python3 dibutuhkan."
+  if [ -z "$IFACE" ]; then
+    list_nics
+    [ "${#NIC_NAMES[@]}" -gt 0 ] || die "Tidak ada NIC fisik terdeteksi. Pakai --iface."
+    def=0; for i in "${!NIC_NAMES[@]}"; do if [ "${NIC_NAMES[$i]}" = "$D_IFACE" ]; then def=$i; fi; done
+    menu "1/5  Pilih antarmuka jaringan (hanya NIC fisik)" "$def" "${NIC_LABELS[@]}" || { echo "Dibatalkan."; exit 1; }
+    IFACE="${NIC_NAMES[$MENU_SEL]}"; TUI_USED=1
+  fi
+  if [ -n "$IFACE" ] && [ "$IFACE" != "${D_IFACE:-}" ]; then detect || true; fi
+
+  if [ -z "$IPCIDR" ]; then
+    cur_ip="${D_CIDR%%/*}"; cur_p="24"; if [ -n "$D_CIDR" ]; then cur_p="${D_CIDR##*/}"; fi
+    printf '\n\033[1m2/5  Alamat IPv4 server\033[0m \033[2m(boleh tulis dengan /prefix, mis. 192.168.1.50/24)\033[0m\n'
+    prompt_valid IP_IN "IP" "$cur_ip" v_ip
+    if [[ "$IP_IN" == */* ]]; then ip_in="${IP_IN%%/*}"; p0="${IP_IN##*/}"; else ip_in="$IP_IN"; p0="$cur_p"; fi
+    prefix_picker "$ip_in" "$p0" || { echo "Dibatalkan."; exit 1; }
+    IPCIDR="$ip_in/$PICK_PREFIX"; TUI_USED=1
+  fi
+
+  if [ -z "$GW" ]; then
+    def_gw=""
+    if [ -n "$D_GW" ] && v_gw "$D_GW"; then def_gw="$D_GW"; fi
+    if [ -z "$def_gw" ]; then
+      def_gw=$(first_host "$IPCIDR")
+      if [ -n "$D_GW" ]; then warn "Router saat ini ($D_GW) berada DI LUAR subnet $IPCIDR. Periksa kembali prefix; salah subnet = server tak terjangkau."; fi
+    fi
+    printf '\n\033[1m3/5  Gateway\033[0m \033[2m(biasanya IP router; harus satu subnet dengan %s)\033[0m\n' "$IPCIDR"
+    prompt_valid GW "Gateway" "$def_gw" v_gw; TUI_USED=1
+  fi
+
+  if [ -z "$DNS" ]; then
+    dns_labels=(); dns_vals=()
+    if [ -n "$D_DNS" ]; then dns_labels+=("DNS saat ini: $D_DNS"); dns_vals+=("$D_DNS"); fi
+    dns_labels+=("Router + Cloudflare: $GW, 1.1.1.1");  dns_vals+=("$GW,1.1.1.1")
+    dns_labels+=("Cloudflare + Google: 1.1.1.1, 8.8.8.8"); dns_vals+=("1.1.1.1,8.8.8.8")
+    dns_labels+=("Google: 8.8.8.8, 8.8.4.4");            dns_vals+=("8.8.8.8,8.8.4.4")
+    dns_labels+=("Isi manual...");                        dns_vals+=("")
+    menu "4/5  Pilih DNS" 0 "${dns_labels[@]}" || { echo "Dibatalkan."; exit 1; }
+    DNS="${dns_vals[$MENU_SEL]}"
+    if [ -z "$DNS" ]; then read -rp "DNS (pisahkan koma): " DNS; fi
+    TUI_USED=1
+  fi
+
+  if [ "$TUI_USED" = 1 ] && [ "$DRY" = 0 ] && [ "$REMOTE" = 0 ]; then
+    m=$(( (0xFFFFFFFF << (32 - ${IPCIDR##*/})) & 0xFFFFFFFF ))
+    printf '\n\033[1mRingkasan\033[0m\n  Antarmuka : %s\n  IP        : %s  (netmask %s)\n  Gateway   : %s\n  DNS       : %s\n' \
+      "$IFACE" "$IPCIDR" "$(int2ip $m)" "$GW" "$DNS"
+    def_mode=0
+    if [ "${IPCIDR%%/*}" != "${D_CIDR%%/*}" ] && [ -n "${SSH_CONNECTION:-}" ]; then def_mode=1; fi
+    menu "5/5  Cara menerapkan" "$def_mode" \
+      "Terapkan dengan 'netplan try' (konfirmasi ENTER, otomatis kembali bila tidak)" \
+      "Terapkan --remote-safe (untuk SSH; rollback otomatis kecuali Anda jalankan --confirm)" \
+      "Hanya tampilkan YAML (dry-run)" \
+      "Batal" || { echo "Dibatalkan."; exit 1; }
+    case "$MENU_SEL" in
+      0) ;;
+      1) REMOTE=1 ;;
+      2) DRY=1 ;;
+      *) echo "Dibatalkan."; exit 1 ;;
+    esac
+    YES=1   # pilihan menu sudah merupakan konfirmasi
+  fi
+fi
+
+ask IFACE  "Antarmuka" "$D_IFACE"
+# bila antarmuka pilihan berbeda dari rute default, deteksi ulang nilainya
+if [ -n "$IFACE" ] && [ "$IFACE" != "${D_IFACE:-}" ]; then detect || true; fi
+ask IPCIDR "Alamat IPv4 statis (CIDR, mis. 192.168.1.50/24)" "${D_CIDR:-}"
+ask GW     "Gateway" "${D_GW:-}"
+ask DNS    "DNS (pisahkan koma)" "${D_DNS:-1.1.1.1,8.8.8.8}"
+[ -n "$DNS" ] || DNS="1.1.1.1,8.8.8.8"
+
+[ -n "$IFACE" ]  || die "Antarmuka tidak diketahui. Pakai --iface (lihat: $0 --list)."
+[ -n "$IPCIDR" ] || die "Alamat IP kosong. Pakai --ip 192.168.1.50/24."
+[ -n "$GW" ]     || die "Gateway kosong. Pakai --gw 192.168.1.1."
+[[ "$IFACE" =~ ^[A-Za-z0-9._:-]+$ ]] || die "Nama antarmuka tidak valid: $IFACE"
+if command -v ip >/dev/null && ! ip link show "$IFACE" >/dev/null 2>&1; then die "Antarmuka '$IFACE' tidak ada."; fi
+case "$IFACE" in
+  lo|tailscale*|docker*|br-*|veth*|virbr*|wg*|tun*|tap*|zt*)
+    die "'$IFACE' adalah antarmuka virtual/loopback. Pilih NIC fisik (lihat: $0 --list)." ;;
+esac
+# Jenis antarmuka menentukan bagian netplan: wifis atau ethernets
+SECTION=ethernets
+if [ -d "$SYSFS_NET/$IFACE/wireless" ] || [ -d "$SYSFS_NET/$IFACE/phy80211" ]; then SECTION=wifis; fi
+
+# ---------------------------------------------------------------- validasi
+command -v python3 >/dev/null || die "python3 dibutuhkan untuk validasi."
+python3 - "$IPCIDR" "$GW" "$DNS" <<'PY' || exit 1
+import ipaddress, sys
+try:
+    i = ipaddress.ip_interface(sys.argv[1]); g = ipaddress.ip_address(sys.argv[2])
+    assert i.version == 4, "alamat harus IPv4"
+    assert g.version == 4, "gateway harus IPv4"
+    assert "/" in sys.argv[1], "tulis prefix, mis. /24"
+    assert g in i.network, f"gateway {g} di luar subnet {i.network}"
+    assert g != i.ip, "gateway sama dengan IP server"
+    if i.network.prefixlen < 31:
+        assert i.ip not in (i.network.network_address, i.network.broadcast_address), "IP adalah alamat jaringan/broadcast"
+    for d in sys.argv[3].split(","):
+        assert ipaddress.ip_address(d.strip()).version == 4, f"DNS bukan IPv4: {d}"
+except (ValueError, AssertionError) as e:
+    sys.stderr.write(f"ERR validasi: {e}\n"); sys.exit(1)
+PY
+IP_ONLY="${IPCIDR%%/*}"
+CUR_IP_ONLY="${D_CIDR%%/*}"
+
+# Peringatan bila IP sudah dipakai host lain
+if [ "$IP_ONLY" != "$CUR_IP_ONLY" ] && command -v ping >/dev/null; then
+  if ping -c1 -W1 "$IP_ONLY" >/dev/null 2>&1; then
+    warn "$IP_ONLY MERESPONS ping: kemungkinan sudah dipakai perangkat lain!"
+    if interactive_ok; then read -rp "Tetap lanjut? [y/N] " a; [ "${a:-n}" = y ] || exit 1; fi
+  fi
+fi
+
+# ---------------------------------------------------------------- YAML
+DNS_YAML=$(echo "$DNS" | tr -d ' ')
+
+YAML=$(cat <<EOF
+# Overlay dibuat oleh set-static-ip.sh pada $(date -Iseconds)
+# Hanya mengubah $IFACE; pengaturan lain di /etc/netplan/*.yaml tetap berlaku.
+network:
+  version: 2
+  $SECTION:
+    $IFACE:
+      dhcp4: false
+      addresses:
+        - $IPCIDR
+      routes:
+        - to: default
+          via: $GW
+      nameservers:
+        addresses: [$DNS_YAML]
+EOF
+)
+
+echo
+echo "Antarmuka: $IFACE ($SECTION) | IP: $IPCIDR | Gateway: $GW | DNS: $DNS_YAML"
+echo "---- $OUR_FILE ----"
+echo "$YAML"
+echo "-------------------"
+if [ "$DRY" = 1 ]; then echo "(dry-run: tidak ada yang diubah)"; exit 0; fi
+
+command -v netplan >/dev/null || die "netplan tidak ditemukan (bukan Ubuntu/netplan?)."
+
+IP_CHANGES=0; [ "$IP_ONLY" != "$CUR_IP_ONLY" ] && IP_CHANGES=1
+if [ "$IP_CHANGES" = 1 ] && [ -n "${SSH_CONNECTION:-}" ] && [ "$REMOTE" = 0 ]; then
+  warn "Anda terhubung lewat SSH dan IP akan BERUBAH ($CUR_IP_ONLY -> $IP_ONLY)."
+  warn "Sesi ini akan putus. Lebih aman pakai --remote-safe, atau lakukan dari konsol."
+fi
+if [ "$YES" = 0 ]; then
+  [ -t 0 ] || die "Mode non-interaktif membutuhkan --yes."
+  read -rp "Terapkan? [y/N] " a; [ "${a:-n}" = y ] || { echo "Dibatalkan."; exit 1; }
+fi
+
+# ---------------------------------------------------------------- cadangan + tulis
+BK="/root/netplan-backup/$(date +%F-%H%M%S)"
+mkdir -p "$BK" "$STATE_DIR"
+chmod 700 /root/netplan-backup "$BK" "$STATE_DIR"   # cadangan bisa berisi password Wi-Fi
+shopt -s nullglob
+OLD_FILES=("$NETPLAN_DIR"/*.yaml)
+shopt -u nullglob
+for f in "${OLD_FILES[@]}"; do cp -p "$f" "$BK/"; done
+echo "$BK" > "$STATE_FILE"
+cp "$0" "$BK/self.sh"; chmod 700 "$BK/self.sh"
+say "Cadangan: $BK (${#OLD_FILES[@]} file)"
+
+# File lama dibiarkan di tempat (hanya dicadangkan); overlay kita menggabung dengannya.
+
+umask 077
+printf '%s\n' "$YAML" > "$OUR_FILE"
+chmod 600 "$OUR_FILE"
+
+# Salinan .orig tidak berakhiran .yaml, jadi netplan mengabaikannya; restore memakai salinan di $BK/*.yaml
+rollback_files() {
+  rm -f "$OUR_FILE"
+  shopt -s nullglob; local f; for f in "$BK"/*.yaml; do cp -p "$f" "$NETPLAN_DIR/"; done; shopt -u nullglob
+}
+
+if ! netplan generate; then
+  warn "Validasi netplan gagal. Memulihkan file lama."
+  rollback_files; netplan generate || true; exit 1
+fi
+
+say "Konfigurasi gabungan yang akan dipakai untuk $IFACE:"
+netplan get "$SECTION.$IFACE" 2>/dev/null | sed 's/\(password:\).*/\1 ********/' || true
+if interactive_ok; then
+  read -rp "Sudah sesuai? (pastikan dhcp4: false dan access-point/match tetap ada) [y/N] " a
+  [ "${a:-n}" = y ] || { rollback_files; netplan generate >/dev/null 2>&1 || true; echo "Dibatalkan, file overlay dihapus."; exit 1; }
+fi
+
+# ---------------------------------------------------------------- terapkan
+if [ "$REMOTE" = 1 ]; then
+  T="${TIMEOUT:-300}"
+  command -v systemd-run >/dev/null || { rollback_files; die "systemd-run tidak ada."; }
+  systemd-run --unit="$TIMER_UNIT" --on-active="${T}s" "$BK/self.sh" --restore >/dev/null
+  say "Rollback otomatis dijadwalkan dalam ${T} detik."
+  say "Menerapkan sekarang... sesi SSH mungkin putus."
+  say "Sambung lagi ke $IP_ONLY lalu jalankan:  sudo $0 --confirm"
+  netplan apply
+  say "Diterapkan. Bila tidak bisa tersambung ke $IP_ONLY, tunggu ${T} detik: konfigurasi lama kembali otomatis."
+else
+  T="${TIMEOUT:-120}"
+  [ -t 0 ] || { rollback_files; die "'netplan try' butuh terminal interaktif. Pakai --remote-safe."; }
+  APPLIED=0
+  on_exit() { if [ "$APPLIED" = 0 ]; then warn "Tidak dikonfirmasi: memulihkan file lama."; rollback_files; netplan generate >/dev/null 2>&1 || true; fi; }
+  trap on_exit EXIT HUP INT TERM
+  say "Menjalankan 'netplan try' (timeout ${T}s). Tekan ENTER untuk mengonfirmasi."
+  if netplan try --timeout "$T"; then
+    APPLIED=1; say "Konfigurasi baru dipertahankan."
+  else
+    warn "Perubahan ditolak atau waktu habis; jaringan kembali seperti semula."
+  fi
+fi
