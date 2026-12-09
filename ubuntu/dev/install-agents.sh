@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# install-agents.sh - pasang harness agent di server: Claude Code, Codex CLI, Antigravity CLI (agy), OpenCode, Orca (server)
-# Jalankan sebagai root atau user biasa (otomatis memakai sudo). Login OAuth tetap manual (lihat akhir output).
+# install-agents.sh - install coding agent harnesses on a server: Claude Code, Codex CLI, Antigravity CLI (agy), OpenCode, Orca (server)
+# Run as root or a regular user (sudo is used automatically). OAuth login stays manual (see end of output).
 set -euo pipefail
 
 usage() {
@@ -101,7 +101,7 @@ warn() { printf '\033[1;33m!!  %s\033[0m\n' "$*"; }
 die()  { printf '\033[1;31mERR %s\033[0m\n' "$*" >&2; exit 1; }
 trap 'printf "\033[?25h"' EXIT
 
-# ---------------------------------------------------------------- user tujuan
+# ---------------------------------------------------------------- target user
 if [ -z "$TARGET" ]; then
   if [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ]; then TARGET="$SUDO_USER"
   elif [ "$(id -un)" != root ]; then TARGET="$(id -un)"
@@ -116,20 +116,20 @@ fi
 THOME="$(getent passwd "$TARGET" | cut -d: -f6 || true)"; THOME="${THOME:-/home/$TARGET}"
 TUID="$(id -u "$TARGET" 2>/dev/null || echo 1000)"
 
-as_user() {  # as_user 'perintah'  -> dijalankan sebagai user tujuan di login shell
+as_user() {  # as_user 'command'  -> run as the target user in a login shell
   if [ "$(id -u)" -eq 0 ]; then
     runuser -u "$TARGET" -- env HOME="$THOME" bash -lc "$1"
   else
     bash -lc "$1"
   fi
 }
-step() { # step "Judul" 'perintah-sebagai-user'
+step() { # step "Title" 'command-as-user'
   say "$1"
   if [ "$DRY" = 1 ]; then echo "    [dry-run] ($TARGET) $2"; return 0; fi
   as_user "$2"
 }
 
-ver_of() {  # ver_of perintah -> baris versi atau "-"
+ver_of() {  # ver_of command -> version line or "-"
   as_user "export PATH=\"\$HOME/.local/bin:\$PATH\"; command -v $1 >/dev/null 2>&1 && { $1 --version 2>&1 | head -n1; } || echo '-'" 2>/dev/null || echo '-'
 }
 path_of() {
@@ -155,11 +155,11 @@ if [ "$STATUS" = 1 ]; then
   exit 0
 fi
 
-# ---------------------------------------------------------------- daftar centang
+# ---------------------------------------------------------------- checklist
 TUI=0
 if [ "$NO_TUI" = 0 ] && [ "$YES" = 0 ] && [ "$ONLY_GIVEN" = 0 ] && [ -t 0 ] && [ -t 1 ]; then TUI=1; fi
 
-checklist() {  # checklist "Judul" ; memakai C_LABEL[] dan C_ON[] ; return 1 bila batal
+checklist() {  # checklist "Title" ; uses C_LABEL[] and C_ON[] ; returns 1 if cancelled
   local title="$1" n=${#C_LABEL[@]} sel=0 i key rest
   printf '\n\033[1m%s\033[0m\n\033[2m(↑/↓ pindah, spasi pilih/lepas, a semua, Enter lanjut, q batal)\033[0m\n' "$title"
   printf '\033[?25l'
@@ -203,7 +203,7 @@ if [ "$YES" = 0 ] && [ "$DRY" = 0 ]; then
   read -rp "Lanjutkan? [y/N] " a; [ "${a:-n}" = y ] || { echo "Dibatalkan."; exit 1; }
 fi
 
-# ---------------------------------------------------------------- prasyarat
+# ---------------------------------------------------------------- prerequisites
 need=()
 for t in curl git tar sha256sum; do command -v "$t" >/dev/null 2>&1 || need+=("$t"); done
 if [ "${#need[@]}" -gt 0 ]; then
@@ -216,7 +216,7 @@ if [ "${#need[@]}" -gt 0 ]; then
   else die "Pasang manual: ${need[*]}"; fi
 fi
 
-# PATH ~/.local/bin untuk login maupun SSH non-interaktif (ssh host claude ...)
+# PATH ~/.local/bin for login shells and non-interactive SSH (ssh host claude ...)
 ensure_path() {
   say "Memastikan ~/.local/bin ada di PATH ($TARGET)"
   if [ "$DRY" = 1 ]; then echo "    [dry-run] blok PATH di $THOME/.bashrc (paling atas) dan $THOME/.profile"; return 0; fi
@@ -228,14 +228,14 @@ case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$P
     [ -e "$f" ] || { : > "$f"; chown "$TARGET:" "$f" 2>/dev/null || true; }
     grep -q 'BEGIN agents-path' "$f" && continue
     tmp=$(mktemp)
-    if [ "$f" = "$THOME/.bashrc" ]; then { printf '%s\n\n' "$B"; cat "$f"; } > "$tmp"   # sebelum 'return' non-interaktif bawaan Ubuntu
+    if [ "$f" = "$THOME/.bashrc" ]; then { printf '%s\n\n' "$B"; cat "$f"; } > "$tmp"   # before Ubuntu's default non-interactive 'return'
     else { cat "$f"; printf '\n%s\n' "$B"; } > "$tmp"; fi
     cat "$tmp" > "$f"; rm -f "$tmp"
   done
 }
 ensure_path
 
-# ---------------------------------------------------------------- komponen
+# ---------------------------------------------------------------- components
 if [ "$DO_CLAUDE" = 1 ]; then
   step "Claude Code (installer resmi)" 'curl -fsSL https://claude.ai/install.sh | bash'
 fi
@@ -247,7 +247,7 @@ if [ "$DO_AGY" = 1 ]; then
 fi
 
 if [ "$DO_OPENCODE" = 1 ]; then
-  # XDG_BIN_DIR membuat installer menaruh binary di ~/.local/bin (bukan ~/.opencode/bin)
+  # XDG_BIN_DIR makes the installer put the binary in ~/.local/bin (not ~/.opencode/bin)
   step "OpenCode (installer resmi)" 'mkdir -p "$HOME/.local/bin"; XDG_BIN_DIR="$HOME/.local/bin" curl -fsSL https://opencode.ai/install | XDG_BIN_DIR="$HOME/.local/bin" bash'
 fi
 
@@ -300,7 +300,7 @@ install_orca() {
 }
 if [ "$DO_ORCA" = 1 ]; then install_orca; fi
 
-# ---------------------------------------------------------------- ringkasan
+# ---------------------------------------------------------------- summary
 echo
 say "Hasil"
 if [ "$DRY" = 1 ]; then
