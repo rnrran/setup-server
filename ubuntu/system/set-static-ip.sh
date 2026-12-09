@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# set-static-ip.sh - atur IPv4 statis lewat netplan (Ubuntu), dengan pengaman rollback
+# set-static-ip.sh - set a static IPv4 address via netplan (Ubuntu), with rollback safety
 set -euo pipefail
 
 usage() {
@@ -97,7 +97,7 @@ say() { printf '\033[1;32m==> %s\033[0m\n' "$*"; }
 warn() { printf '\033[1;33m!!  %s\033[0m\n' "$*"; }
 die() { printf '\033[1;31mERR %s\033[0m\n' "$*" >&2; exit 1; }
 
-# ---------------------------------------------------------------- deteksi
+# ---------------------------------------------------------------- detection
 detect() {
   command -v ip >/dev/null || return 0
   D_IFACE=$(ip -4 route show default 2>/dev/null | awk '{for(i=1;i<NF;i++) if($i=="dev"){print $(i+1); exit}}')
@@ -150,14 +150,14 @@ fi
 
 if [ -n "$IPCIDR" ] && [[ "$IPCIDR" != */* ]]; then die "--ip harus berformat CIDR, mis. 192.168.1.50/24"; fi
 
-# ================================================================ TUI (menu panah)
+# ================================================================ TUI (arrow-key menu)
 SYSFS_NET="${SYSFS_NET:-/sys/class/net}"
 TUI=0; TUI_USED=0; MENU_SEL=0; PICK_PREFIX=24
 if [ "$NO_TUI" = 0 ] && [ "$YES" = 0 ] && [ -t 0 ] && [ -t 1 ]; then TUI=1; fi
 cursor_show() { printf '\033[?25h'; }
 trap cursor_show EXIT
 
-# menu "Judul" indeks_awal item...   -> MENU_SEL ; return 1 bila dibatalkan
+# menu "Title" initial_index item...   -> MENU_SEL ; returns 1 if cancelled
 menu() {
   local title="$1" sel="$2"; shift 2
   local -a items=("$@"); local n=${#items[@]} i key rest
@@ -187,7 +187,7 @@ menu() {
 ip2int() { local a b c d; IFS=. read -r a b c d <<<"$1"; echo $(( (a<<24)|(b<<16)|(c<<8)|d )); }
 int2ip() { echo "$(( ($1>>24)&255 )).$(( ($1>>16)&255 )).$(( ($1>>8)&255 )).$(( $1&255 ))"; }
 
-# prefix_picker IP prefix_awal  -> PICK_PREFIX ; return 1 bila dibatalkan
+# prefix_picker IP initial_prefix  -> PICK_PREFIX ; returns 1 if cancelled
 prefix_picker() {
   local ip="$1" p="$2" key rest m net bc hosts ipi
   if ! [ "$p" -ge 8 ] 2>/dev/null || [ "$p" -gt 30 ]; then p=24; fi
@@ -212,7 +212,7 @@ prefix_picker() {
   PICK_PREFIX=$p
 }
 
-# prompt_valid VAR "Label" default validator_fn   (ulang sampai valid)
+# prompt_valid VAR "Label" default validator_fn   (repeat until valid)
 prompt_valid() {
   local var="$1" label="$2" def="$3" fn="$4" val
   while true; do
@@ -226,7 +226,7 @@ v_ip()  { python3 -c 'import ipaddress,sys; i=ipaddress.ip_interface(sys.argv[1]
 v_gw()  { python3 -c 'import ipaddress,sys; i=ipaddress.ip_interface(sys.argv[1]); g=ipaddress.ip_address(sys.argv[2]); sys.exit(0 if (g.version==4 and g in i.network and g!=i.ip) else 1)' "$IPCIDR" "$1" 2>/dev/null; }
 first_host() { python3 -c 'import ipaddress,sys; i=ipaddress.ip_interface(sys.argv[1]); h=list(i.network.hosts()); print(next((x for x in h if x!=i.ip), h[0]))' "$1"; }
 
-# Daftar NIC fisik (antarmuka virtual tidak punya /sys/class/net/X/device)
+# List of physical NICs (virtual interfaces have no /sys/class/net/X/device)
 NIC_NAMES=(); NIC_LABELS=()
 list_nics() {
   local d n type state addr mark
@@ -248,7 +248,7 @@ list_nics() {
 interactive_ok() { [ -t 0 ] && { [ "$YES" = 0 ] || [ "$TUI_USED" = 1 ]; }; }
 
 # ---------------------------------------------------------------- input
-ask() {  # ask VAR "pertanyaan" default   (mode teks biasa)
+ask() {  # ask VAR "question" default   (plain text mode)
   local var="$1" q="$2" def="${3:-}" val=""
   if [ -n "${!var}" ]; then return 0; fi
   if [ -t 0 ] && [ "$YES" = 0 ]; then
@@ -320,12 +320,12 @@ if [ "$TUI" = 1 ]; then
       2) DRY=1 ;;
       *) echo "Dibatalkan."; exit 1 ;;
     esac
-    YES=1   # pilihan menu sudah merupakan konfirmasi
+    YES=1   # the menu choice already counts as confirmation
   fi
 fi
 
 ask IFACE  "Antarmuka" "$D_IFACE"
-# bila antarmuka pilihan berbeda dari rute default, deteksi ulang nilainya
+# if the chosen interface differs from the default route, re-detect its values
 if [ -n "$IFACE" ] && [ "$IFACE" != "${D_IFACE:-}" ]; then detect || true; fi
 ask IPCIDR "Alamat IPv4 statis (CIDR, mis. 192.168.1.50/24)" "${D_CIDR:-}"
 ask GW     "Gateway" "${D_GW:-}"
@@ -341,11 +341,11 @@ case "$IFACE" in
   lo|tailscale*|docker*|br-*|veth*|virbr*|wg*|tun*|tap*|zt*)
     die "'$IFACE' adalah antarmuka virtual/loopback. Pilih NIC fisik (lihat: $0 --list)." ;;
 esac
-# Jenis antarmuka menentukan bagian netplan: wifis atau ethernets
+# The interface type decides the netplan section: wifis or ethernets
 SECTION=ethernets
 if [ -d "$SYSFS_NET/$IFACE/wireless" ] || [ -d "$SYSFS_NET/$IFACE/phy80211" ]; then SECTION=wifis; fi
 
-# ---------------------------------------------------------------- validasi
+# ---------------------------------------------------------------- validation
 command -v python3 >/dev/null || die "python3 dibutuhkan untuk validasi."
 python3 - "$IPCIDR" "$GW" "$DNS" <<'PY' || exit 1
 import ipaddress, sys
@@ -366,7 +366,7 @@ PY
 IP_ONLY="${IPCIDR%%/*}"
 CUR_IP_ONLY="${D_CIDR%%/*}"
 
-# Peringatan bila IP sudah dipakai host lain
+# Warn if the IP is already used by another host
 if [ "$IP_ONLY" != "$CUR_IP_ONLY" ] && command -v ping >/dev/null; then
   if ping -c1 -W1 "$IP_ONLY" >/dev/null 2>&1; then
     warn "$IP_ONLY MERESPONS ping: kemungkinan sudah dipakai perangkat lain!"
@@ -378,8 +378,8 @@ fi
 DNS_YAML=$(echo "$DNS" | tr -d ' ')
 
 YAML=$(cat <<EOF
-# Overlay dibuat oleh set-static-ip.sh pada $(date -Iseconds)
-# Hanya mengubah $IFACE; pengaturan lain di /etc/netplan/*.yaml tetap berlaku.
+# Overlay created by set-static-ip.sh at $(date -Iseconds)
+# Only changes $IFACE; other settings in /etc/netplan/*.yaml still apply.
 network:
   version: 2
   $SECTION:
@@ -414,10 +414,10 @@ if [ "$YES" = 0 ]; then
   read -rp "Terapkan? [y/N] " a; [ "${a:-n}" = y ] || { echo "Dibatalkan."; exit 1; }
 fi
 
-# ---------------------------------------------------------------- cadangan + tulis
+# ---------------------------------------------------------------- backup + write
 BK="/root/netplan-backup/$(date +%F-%H%M%S)"
 mkdir -p "$BK" "$STATE_DIR"
-chmod 700 /root/netplan-backup "$BK" "$STATE_DIR"   # cadangan bisa berisi password Wi-Fi
+chmod 700 /root/netplan-backup "$BK" "$STATE_DIR"   # backups may contain Wi-Fi passwords
 shopt -s nullglob
 OLD_FILES=("$NETPLAN_DIR"/*.yaml)
 shopt -u nullglob
@@ -426,13 +426,13 @@ echo "$BK" > "$STATE_FILE"
 cp "$0" "$BK/self.sh"; chmod 700 "$BK/self.sh"
 say "Cadangan: $BK (${#OLD_FILES[@]} file)"
 
-# File lama dibiarkan di tempat (hanya dicadangkan); overlay kita menggabung dengannya.
+# Old files are left in place (only backed up); our overlay merges with them.
 
 umask 077
 printf '%s\n' "$YAML" > "$OUR_FILE"
 chmod 600 "$OUR_FILE"
 
-# Salinan .orig tidak berakhiran .yaml, jadi netplan mengabaikannya; restore memakai salinan di $BK/*.yaml
+# The .orig copy does not end in .yaml, so netplan ignores it; restore uses the copy in $BK/*.yaml
 rollback_files() {
   rm -f "$OUR_FILE"
   shopt -s nullglob; local f; for f in "$BK"/*.yaml; do cp -p "$f" "$NETPLAN_DIR/"; done; shopt -u nullglob
@@ -450,7 +450,7 @@ if interactive_ok; then
   [ "${a:-n}" = y ] || { rollback_files; netplan generate >/dev/null 2>&1 || true; echo "Dibatalkan, file overlay dihapus."; exit 1; }
 fi
 
-# ---------------------------------------------------------------- terapkan
+# ---------------------------------------------------------------- apply
 if [ "$REMOTE" = 1 ]; then
   T="${TIMEOUT:-300}"
   command -v systemd-run >/dev/null || { rollback_files; die "systemd-run tidak ada."; }
