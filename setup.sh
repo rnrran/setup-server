@@ -8,15 +8,15 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # Order here = execution order when several are selected.
 # Columns: id | script (relative to ubuntu/) | needs root | default menu args | label
 TASKS=(
-  "mirror|system/fastest-mirror.sh|0|--apply|Mirror apt Indonesia tercepat (ukur lalu pasang)"
-  "static-ip|system/set-static-ip.sh|1||IP statis lewat netplan (menu interaktif)"
-  "terminal|system/setup-terminal.sh|0||zsh + tmux + helper sesi agent (ag)"
-  "smb|system/setup-smb.sh|0||Samba: bagikan folder/disk ke Mac (via Tailscale)"
-  "github-ssh|dev/github-ssh-setup.sh|0||Key SSH ed25519 untuk GitHub"
+  "mirror|system/fastest-mirror.sh|0|--apply|Fastest Indonesian apt mirror (measure, then install)"
+  "static-ip|system/set-static-ip.sh|1||Static IP via netplan (interactive menu)"
+  "terminal|system/setup-terminal.sh|0||zsh + tmux + agent session helper (ag)"
+  "smb|system/setup-smb.sh|0||Samba: share folders/disks to a Mac (via Tailscale)"
+  "github-ssh|dev/github-ssh-setup.sh|0||ed25519 SSH key for GitHub"
   "dev-stack|dev/dev-stack-setup.sh|0||Docker, Nginx, PHP, Composer, Node (Laravel/Node.js)"
-  "conda|dev/install-conda.sh|1||Miniconda system-wide"
+  "conda|dev/install-conda.sh|1||System-wide Miniconda"
   "agents|dev/install-agents.sh|0||Claude Code, Codex, Antigravity, OpenCode, Orca"
-  "skills|dev/install-skills.sh|0||Skill global Claude Code (find-skills, conventional-commit, frontend-slides)"
+  "skills|dev/install-skills.sh|0||Global Claude Code skills (find-skills, conventional-commit, frontend-slides)"
 )
 
 t_field() { local IFS='|'; local -a f; read -ra f <<<"$1"; echo "${f[$2]}"; }
@@ -27,51 +27,51 @@ t_find() {  # t_find ID -> TASKS entry, returns 1 if not found
 
 usage() {
 cat <<'EOF'
-setup.sh - skrip utama setup server
+setup.sh - main server setup script
 
-PENGGUNAAN
-  ./setup.sh                       Menu daftar centang: pilih setup apa saja, lalu dijalankan berurutan
-  ./setup.sh <id> [argumen]        Jalankan satu setup langsung; argumen diteruskan ke skripnya
-  ./setup.sh --only ID,ID,...      Jalankan beberapa setup tanpa menu
-  ./setup.sh --all                 Jalankan semua setup
-  ./setup.sh list                  Daftar setup dan lokasi skripnya
-  ./setup.sh info <id>             Tampilkan bantuan lengkap skrip tersebut
-  ./setup.sh help                  Tampilkan bantuan ini
+USAGE
+  ./setup.sh                       Checklist menu: pick which setups to run, then they run in order
+  ./setup.sh <id> [args]           Run a single setup directly; args are passed to its script
+  ./setup.sh --only ID,ID,...      Run several setups without the menu
+  ./setup.sh --all                 Run every setup
+  ./setup.sh list                  List setups and their script locations
+  ./setup.sh info <id>             Show the full help of that script
+  ./setup.sh help                  Show this help
 
-OPSI
-  -h, --help        Tampilkan bantuan ini
-  --only LIST       Pilih setup berdasarkan id, pisah koma
-  --all             Semua setup
-  --no-tui          Matikan menu daftar centang (tanpa argumen: tampilkan bantuan)
-  --dry-run         Tampilkan perintah yang akan dijalankan, tanpa menjalankan
-  -y, --yes         Jangan tanya konfirmasi; jangan berhenti bila satu setup gagal
+OPTIONS
+  -h, --help        Show this help
+  --only LIST       Pick setups by id, comma-separated
+  --all             Every setup
+  --no-tui          Disable the checklist menu (with no arguments: show help)
+  --dry-run         Show the commands that would run, without running them
+  -y, --yes         Do not ask for confirmation; do not stop if a setup fails
 
-ID SETUP
+SETUP IDS
 EOF
   local t; for t in "${TASKS[@]}"; do printf '  %-11s %s\n' "$(t_field "$t" 0)" "$(t_field "$t" 4)"; done
 cat <<'EOF'
 
-CONTOH
-  ./setup.sh                                   # menu pilih-pilih
-  ./setup.sh mirror --apply                    # satu setup, dengan argumen
+EXAMPLES
+  ./setup.sh                                   # pick-and-choose menu
+  ./setup.sh mirror --apply                    # one setup, with an argument
   ./setup.sh smb --path /mnt/data --name Data --user rnrran
-  ./setup.sh --only terminal,agents,skills -y  # beberapa setup sekaligus
-  ./setup.sh info dev-stack                    # lihat semua opsi dev-stack
+  ./setup.sh --only terminal,agents,skills -y  # several setups at once
+  ./setup.sh info dev-stack                    # show every dev-stack option
 
-CATATAN
-  - Setiap skrip punya menu/opsi sendiri; menu utama ini hanya memilih dan menjalankannya.
-  - Skrip yang butuh root dijalankan lewat sudo otomatis. Skrip lain memakai sudo sendiri bila perlu.
-  - Jalankan sebagai user biasa (bukan root) supaya key SSH, skill, dan konfigurasi shell
-    masuk ke home user Anda. Ubah isi daftar di bagian TASKS pada setup.sh untuk menambah skrip.
-  - Skrip dapat dijalankan sendiri-sendiri: lokasi ada di ./setup.sh list.
+NOTES
+  - Each script has its own menu/options; this main menu only picks and runs them.
+  - Scripts that need root are run through sudo automatically. Other scripts use sudo themselves when needed.
+  - Run as a regular user (not root) so SSH keys, skills, and shell configuration
+    land in your own home. To add a script, add an entry to the TASKS list in setup.sh.
+  - Each script can also be run on its own: locations are shown by ./setup.sh list.
 EOF
 }
 
 list_tasks() {
   local t
-  printf '%-11s %-5s %-32s %s\n' ID ROOT SKRIP KETERANGAN
+  printf '%-11s %-5s %-32s %s\n' ID ROOT SCRIPT DESCRIPTION
   for t in "${TASKS[@]}"; do
-    printf '%-11s %-5s %-32s %s\n' "$(t_field "$t" 0)" "$([ "$(t_field "$t" 2)" = 1 ] && echo ya || echo -)" \
+    printf '%-11s %-5s %-32s %s\n' "$(t_field "$t" 0)" "$([ "$(t_field "$t" 2)" = 1 ] && echo yes || echo -)" \
       "ubuntu/$(t_field "$t" 1)" "$(t_field "$t" 4)"
   done
 }
@@ -84,17 +84,17 @@ while [ $# -gt 0 ]; do
     -h|--help|help) usage; exit 0 ;;
     list|-l|--list) list_tasks; exit 0 ;;
     info)
-      [ -n "${2:-}" ] || { echo "Pakai: ./setup.sh info <id>"; exit 1; }
-      t="$(t_find "$2")" || { echo "Id tidak dikenal: $2 (lihat: ./setup.sh list)"; exit 1; }
+      [ -n "${2:-}" ] || { echo "Usage: ./setup.sh info <id>"; exit 1; }
+      t="$(t_find "$2")" || { echo "Unknown id: $2 (see: ./setup.sh list)"; exit 1; }
       exec bash "$ROOT/ubuntu/$(t_field "$t" 1)" --help ;;
-    --only) [ -n "${2:-}" ] || { echo "--only butuh daftar id"; exit 1; }; ONLY="$2"; shift ;;
+    --only) [ -n "${2:-}" ] || { echo "--only needs a list of ids"; exit 1; }; ONLY="$2"; shift ;;
     --all) ALL=1 ;;
     --dry-run) DRY=1 ;;
     --no-tui) NO_TUI=1 ;;
     -y|--yes) YES=1 ;;
-    -*) echo "Opsi tidak dikenal: $1 (lihat: ./setup.sh --help)"; exit 1 ;;
+    -*) echo "Unknown option: $1 (see: ./setup.sh --help)"; exit 1 ;;
     *)
-      t_find "$1" >/dev/null || { echo "Id tidak dikenal: $1 (lihat: ./setup.sh list)"; exit 1; }
+      t_find "$1" >/dev/null || { echo "Unknown id: $1 (see: ./setup.sh list)"; exit 1; }
       DIRECT="$1"; shift; PASS=("$@"); break ;;
   esac
   shift
@@ -108,7 +108,7 @@ run_cmd() {  # run_cmd ID [args...]  -> print/run the command for one setup
   local -a cmd=(bash "$script" "$@")
   if [ "$needroot" = 1 ] && [ "$(id -u)" -ne 0 ]; then cmd=(sudo "${cmd[@]}"); fi
   if [ "$DRY" = 1 ]; then printf '  [dry-run] %s\n' "${cmd[*]}"; return 0; fi
-  [ -f "$script" ] || { echo "Skrip tidak ditemukan: $script"; return 1; }
+  [ -f "$script" ] || { echo "Script not found: $script"; return 1; }
   "${cmd[@]}"
 }
 
@@ -116,7 +116,7 @@ run_cmd() {  # run_cmd ID [args...]  -> print/run the command for one setup
 C_LABEL=(); C_ON=()
 checklist() {  # returns 1 if cancelled
   local title="$1" n=${#C_LABEL[@]} sel=0 i key rest
-  printf '\n\033[1m%s\033[0m\n\033[2m(↑/↓ pindah, spasi pilih/lepas, a semua, Enter lanjut, q batal)\033[0m\n' "$title"
+  printf '\n\033[1m%s\033[0m\n\033[2m(up/down move, space select/deselect, a all, Enter continue, q cancel)\033[0m\n' "$title"
   printf '\033[?25l'
   trap 'printf "\033[?25h"' EXIT
   while true; do
@@ -153,7 +153,7 @@ if [ "$ALL" = 1 ]; then
   for t in "${TASKS[@]}"; do SELECTED+=("$(t_field "$t" 0)"); done
 elif [ -n "$ONLY" ]; then
   IFS=',' read -ra want <<<"$ONLY"
-  for w in "${want[@]}"; do t_find "$w" >/dev/null || { echo "Id tidak dikenal: $w (lihat: ./setup.sh list)"; exit 1; }; done
+  for w in "${want[@]}"; do t_find "$w" >/dev/null || { echo "Unknown id: $w (see: ./setup.sh list)"; exit 1; }; done
   for t in "${TASKS[@]}"; do   # ordered by the TASKS list, not by typing order
     id="$(t_field "$t" 0)"; for w in "${want[@]}"; do [ "$w" = "$id" ] && SELECTED+=("$id"); done
   done
@@ -162,24 +162,24 @@ else
   for t in "${TASKS[@]}"; do
     C_LABEL+=("$(printf '%-11s %s' "$(t_field "$t" 0)" "$(t_field "$t" 4)")"); C_ON+=(0)
   done
-  checklist "Pilih setup yang dijalankan (berurutan sesuai daftar)" || { echo "Dibatalkan."; exit 1; }
+  checklist "Pick the setups to run (they run in list order)" || { echo "Cancelled."; exit 1; }
   i=0; for t in "${TASKS[@]}"; do [ "${C_ON[$i]}" = 1 ] && SELECTED+=("$(t_field "$t" 0)"); i=$((i + 1)); done
 fi
 
-[ ${#SELECTED[@]} -gt 0 ] || { echo "Tidak ada setup yang dipilih."; exit 1; }
+[ ${#SELECTED[@]} -gt 0 ] || { echo "No setup selected."; exit 1; }
 
 echo
-echo "Setup yang akan dijalankan:"
+echo "Setups to run:"
 n=1
 for id in "${SELECTED[@]}"; do
   t="$(t_find "$id")"; args="$(t_field "$t" 3)"
   printf '  %d. %-11s ubuntu/%s %s\n' "$n" "$id" "$(t_field "$t" 1)" "$args"
   n=$((n + 1))
 done
-[ "$(id -u)" -ne 0 ] || echo "PERINGATAN: berjalan sebagai root; key SSH, skill, dan konfigurasi shell akan masuk ke home root."
+[ "$(id -u)" -ne 0 ] || echo "WARNING: running as root; SSH keys, skills, and shell configuration will land in root's home."
 
 if [ "$YES" = 0 ] && [ "$DRY" = 0 ] && [ -t 0 ]; then
-  read -rp "Lanjutkan? [Y/n] " ans; case "${ans:-y}" in y|Y|ya|YA) ;; *) echo "Dibatalkan."; exit 1 ;; esac
+  read -rp "Continue? [Y/n] " ans; case "${ans:-y}" in y|Y|yes|YES|ya|YA) ;; *) echo "Cancelled."; exit 1 ;; esac
 fi
 
 # ---------------------------------------------------------------- run in order
@@ -189,13 +189,13 @@ for id in "${SELECTED[@]}"; do
   printf '\n\033[1m==> %s\033[0m\n' "$id"
   if run_cmd "$id" ${args[@]+"${args[@]}"}; then OK+=("$id")
   else
-    FAIL+=("$id"); echo "Setup '$id' gagal."
+    FAIL+=("$id"); echo "Setup '$id' failed."
     if [ "$YES" = 0 ] && [ -t 0 ]; then
-      read -rp "Lanjut ke setup berikutnya? [Y/n] " ans; case "${ans:-y}" in y|Y|ya|YA) ;; *) break ;; esac
+      read -rp "Continue with the next setup? [Y/n] " ans; case "${ans:-y}" in y|Y|yes|YES|ya|YA) ;; *) break ;; esac
     fi
   fi
 done
 
 echo
-echo "Ringkasan: berhasil=[${OK[*]-}] gagal=[${FAIL[*]-}]"
+echo "Summary: succeeded=[${OK[*]-}] failed=[${FAIL[*]-}]"
 [ ${#FAIL[@]} -eq 0 ]
