@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# setup-smb.sh - bagikan folder/disk lewat Samba (SMB) untuk macOS, aman via Tailscale
-# Jalankan sebagai root atau user biasa (otomatis memakai sudo).
+# setup-smb.sh - share folders/disks over Samba (SMB) for macOS, safely via Tailscale
+# Run as root or a regular user (sudo is used automatically).
 set -euo pipefail
 
 usage() {
@@ -89,7 +89,7 @@ if [ -n "$REMOVE" ] && ! [[ "$REMOVE" =~ ^[A-Za-z0-9_-]{1,32}$ ]]; then echo "Na
 if [ -n "$EDIT" ] && ! [[ "$EDIT" =~ ^[A-Za-z0-9_-]{1,32}$ ]]; then echo "Nama share (--edit) tidak valid"; exit 1; fi
 for u in "${USERS[@]:-}"; do [ -z "$u" ] || [[ "$u" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || { echo "Nama user tidak valid: $u"; exit 1; }; done
 
-# ---- jadi root (kecuali --help sudah keluar di atas)
+# ---- become root (--help has already exited above)
 if [ "$(id -u)" -ne 0 ] && [ "$DRY" = 0 ]; then
   command -v sudo >/dev/null || { echo "Butuh root atau sudo."; exit 1; }
   exec sudo -E bash "$0" ${ORIG_ARGS[@]+"${ORIG_ARGS[@]}"}
@@ -114,7 +114,7 @@ if [ "$STATUS" = 1 ]; then
   exit 0
 fi
 
-pyedit() {  # pyedit FILE BEGIN END [NEWBLOCKFILE|-]  -> hapus blok BEGIN..END, lalu tambahkan blok baru
+pyedit() {  # pyedit FILE BEGIN END [NEWBLOCKFILE|-]  -> remove the BEGIN..END block, then append a new block
   python3 - "$@" <<'PY'
 import sys, re
 path, begin, end = sys.argv[1], sys.argv[2], sys.argv[3]
@@ -129,7 +129,7 @@ open(path, "w").write(txt + "\n")
 PY
 }
 
-shares_tsv() {  # satu baris per share dikelola skrip: nama US path US read-only US users US force-user
+shares_tsv() {  # one line per share managed by this script: nama US path US read-only US users US force-user
   python3 - "$CONF" <<'PY'
 import re, sys, os
 p = sys.argv[1]
@@ -143,7 +143,7 @@ for m in re.finditer(r"# BEGIN share (\S+) \(setup-smb\.sh\)\n(.*?)# END share \
 PY
 }
 
-current_access() {  # tailscale | lan | both | (kosong bila blok global belum ada)
+current_access() {  # tailscale | lan | both | (empty if the global block does not exist yet)
   python3 - "$CONF" <<'PY'
 import re, sys, os
 p = sys.argv[1]
@@ -204,7 +204,7 @@ TUI=0; MENU_SEL=0
 if [ "$NO_TUI" = 0 ] && [ "$YES" = 0 ] && [ -t 0 ] && [ -t 1 ]; then TUI=1; fi
 trap 'printf "\033[?25h"' EXIT
 
-menu() {  # menu "Judul" indeks_awal item... -> MENU_SEL ; return 1 bila batal
+menu() {  # menu "Title" initial_index item... -> MENU_SEL ; returns 1 if cancelled
   local title="$1" sel="$2"; shift 2
   local -a items=("$@"); local n=${#items[@]} i key rest
   if ! [ "$sel" -ge 0 ] 2>/dev/null || [ "$sel" -ge "$n" ]; then sel=0; fi
@@ -248,7 +248,7 @@ local_users() {
 fs_of() { findmnt -no FSTYPE -T "$1" 2>/dev/null | head -n1; }
 no_posix_fs() { case "$(fs_of "$1")" in ntfs|ntfs3|fuseblk|exfat|vfat|msdos) return 0 ;; *) return 1 ;; esac; }
 
-# ---------------------------------------------------------------- menu awal (share yang sudah ada)
+# ---------------------------------------------------------------- initial menu (existing shares)
 if [ "$TUI" = 1 ] && [ "${#ORIG_ARGS[@]}" -eq 0 ] && [ -z "$EDIT" ]; then
   mapfile -t _rows < <(shares_tsv)
   if [ "${#_rows[@]}" -gt 0 ]; then
@@ -272,7 +272,7 @@ if [ "$TUI" = 1 ] && [ "${#ORIG_ARGS[@]}" -eq 0 ] && [ -z "$EDIT" ]; then
   fi
 fi
 
-# ---------------------------------------------------------------- --edit: muat nilai lama
+# ---------------------------------------------------------------- --edit: load existing values
 if [ -n "$EDIT" ]; then
   _found=0
   while IFS=$'\x1f' read -r _n _p _ro _u _fu; do
@@ -289,7 +289,7 @@ if [ -n "$EDIT" ]; then
   say "Mengubah/menimpa share '$EDIT' (nilai lama dimuat; opsi yang Anda beri menimpa nilai lama)"
 fi
 
-# ---------------------------------------------------------------- 1. Lokasi
+# ---------------------------------------------------------------- 1. Location
 if [ "$PATH_FROM_EDIT" = 1 ] && [ "$TUI" = 1 ]; then
   menu "1/5  Lokasi share '$SHARE_NAME'" 0 "Tetap: $SHARE_PATH" "Pilih lokasi lain..." || { echo "Dibatalkan."; exit 1; }
   [ "$MENU_SEL" = 0 ] || SHARE_PATH=""
@@ -304,7 +304,7 @@ if [ -z "$SHARE_PATH" ] && [ "$TUI" = 1 ]; then
   paths+=("::new"); labels+=("Folder baru di disk sistem: /srv/samba/<nama>")
   paths+=("::manual"); labels+=("Isi path manual...")
 
-  # Petunjuk untuk partisi yang belum ter-mount
+  # Hint for partitions that are not mounted yet
   unm=$(lsblk -rno NAME,FSTYPE,MOUNTPOINT,SIZE 2>/dev/null | awk 'NF==3 && $2 ~ /^(ext[234]|xfs|btrfs|ntfs|exfat|f2fs)$/ {print "/dev/"$1" ("$2", "$3")"}' || true)
   if [ -n "$unm" ]; then
     warn "Partisi belum ter-mount: $(echo "$unm" | paste -sd' ' -)"
@@ -327,7 +327,7 @@ case "$SHARE_PATH" in
 esac
 [ "$SHARE_PATH" = "/home" ] && warn "Membagikan seluruh /home membuka folder semua user. Pertimbangkan subfolder."
 
-# ---------------------------------------------------------------- 2. Nama
+# ---------------------------------------------------------------- 2. Name
 if [ -z "$SHARE_NAME" ]; then
   def_name=$(printf '%s' "$(basename "$SHARE_PATH")" | tr -c 'A-Za-z0-9_-' '_' | cut -c1-32)
   if [ "$TUI" = 1 ]; then
@@ -361,7 +361,7 @@ for u in "${USERS[@]}"; do
   id "$u" >/dev/null 2>&1 || die "User '$u' tidak ada di sistem."
 done
 
-# ---------------------------------------------------------------- 4. Akses + mode
+# ---------------------------------------------------------------- 4. Access + mode
 if [ "$TUI" = 1 ]; then
   def_acc=0; case "$ACCESS" in lan) def_acc=1 ;; both) def_acc=2 ;; esac
   menu "4/5  Siapa yang boleh menjangkau share ini? (berlaku untuk SEMUA share)" "$def_acc" \
@@ -375,7 +375,7 @@ if [ "$TUI" = 1 ]; then
   fi
 fi
 
-# ---------------------------------------------------------------- konfigurasi yang akan dibuat
+# ---------------------------------------------------------------- configuration to be generated
 LAN_IF=$(ip -4 route show default 2>/dev/null | awk '{for(i=1;i<NF;i++) if($i=="dev"){print $(i+1); exit}}' || true)
 LAN_CIDR=""
 if [ -n "$LAN_IF" ]; then
@@ -389,9 +389,9 @@ fi
 
 IFACES="lo"; ALLOW="127.0.0.1"; BIND=yes
 if [ "$ACCESS" = tailscale ] || [ "$ACCESS" = both ]; then
-  # Samba sering TIDAK mau mendengarkan di tailscale0 (antarmuka point-to-point /32) bila
-  # dipilih lewat 'interfaces'. Jadi saat Tailscale dipakai: dengarkan semua alamat (wildcard)
-  # dan batasi lewat 'hosts allow' (+ ufw).
+  # Samba often will NOT listen on tailscale0 (point-to-point /32 interface) when
+  # selected via 'interfaces'. So when Tailscale is used: listen on all addresses (wildcard)
+  # and restrict via 'hosts allow' (+ ufw).
   BIND=no
   IFACES="$IFACES tailscale0"; ALLOW="$ALLOW 100.64.0.0/10 fd7a:115c:a1e0::/48"
 fi
@@ -404,7 +404,7 @@ NOPOSIX=0; if [ -e "$SHARE_PATH" ] && no_posix_fs "$SHARE_PATH"; then NOPOSIX=1;
 FIRST_USER="${USERS[0]}"
 VALID_USERS="${USERS[*]}"
 
-BIND_LINES="   # dengarkan semua alamat; akses dibatasi oleh hosts allow (dan ufw)"
+BIND_LINES="   # listen on all addresses; access is restricted by hosts allow (and ufw)"
 if [ "$BIND" = yes ]; then BIND_LINES="   interfaces = $IFACES
    bind interfaces only = yes"; fi
 
@@ -429,7 +429,7 @@ $BIND_LINES
    disable spoolss = yes
    log file = /var/log/samba/log.%m
    max log size = 1000
-   # kompatibilitas macOS
+   # macOS compatibility
    vfs objects = catia fruit streams_xattr
    fruit:metadata = stream
    fruit:model = MacSamba
@@ -451,7 +451,7 @@ SHARE_TXT="$(SH_BEGIN "$SHARE_NAME")
    directory mask = 2775$([ "$NOPOSIX" = 1 ] && printf '\n   force user = %s' "$FIRST_USER" || true)
 $(SH_END "$SHARE_NAME")"
 
-# Ringkasan
+# Summary
 EXIST_NAMES=$(shares_tsv | cut -d$'\x1f' -f1 || true)
 OTHERS=$(grep -vxF "$SHARE_NAME" <<<"$EXIST_NAMES" | paste -sd' ' - || true)
 if grep -qxF "$SHARE_NAME" <<<"$EXIST_NAMES"; then ACTION="MENIMPA share yang sudah ada"; else ACTION="share baru"; fi
@@ -477,7 +477,7 @@ if [ "$YES" = 0 ]; then
   fi
 fi
 
-# ---------------------------------------------------------------- pemasangan
+# ---------------------------------------------------------------- installation
 say "Memasang Samba"
 export DEBIAN_FRONTEND=noninteractive
 if ! command -v smbd >/dev/null; then
@@ -488,7 +488,7 @@ if ! command -v smbd >/dev/null; then
 fi
 command -v smbd >/dev/null || die "Samba gagal terpasang."
 
-# Cegah menimpa share lain yang sudah ada
+# Prevent overwriting other existing shares
 if [ -f "$CONF" ] && ! grep -q "$GLOBAL_BEGIN" "$CONF"; then
   others=$(testparm -s 2>/dev/null | grep -E '^\[' | grep -vE '^\[(global|printers|print\$)\]' || true)
   if [ -n "$others" ] && [ "$REPLACE" = 0 ]; then
@@ -518,7 +518,7 @@ say "Menulis konfigurasi"
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"; printf "\033[?25h"' EXIT
 cp -p "$CONF" "$TMP/new.conf" 2>/dev/null || : > "$TMP/new.conf"
 if ! grep -q "$GLOBAL_BEGIN" "$TMP/new.conf"; then
-  # pertama kali: mulai dari konfigurasi bersih (share lama sudah dicegah di atas)
+  # first run: start from a clean config (existing shares are already guarded against above)
   : > "$TMP/new.conf"
 fi
 printf '%s\n' "$GLOBAL_TXT" > "$TMP/g.blk";  pyedit "$TMP/new.conf" "$GLOBAL_BEGIN" "$GLOBAL_END" "$TMP/g.blk"
@@ -543,7 +543,7 @@ systemctl restart smbd
 sleep 1
 systemctl is-active --quiet smbd || { journalctl -u smbd -n 20 --no-pager; die "smbd tidak berjalan."; }
 
-# Firewall: hanya bila ufw sudah aktif (tidak mengaktifkannya sendiri, agar SSH tidak terkunci)
+# Firewall: only if ufw is already active (it is not enabled here, to avoid locking out SSH)
 if command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q "Status: active"; then
   say "ufw aktif: membuka port 445 sesuai akses"
   if [ "$ACCESS" = tailscale ] || [ "$ACCESS" = both ]; then ufw allow in on tailscale0 to any port 445 proto tcp >/dev/null; fi
