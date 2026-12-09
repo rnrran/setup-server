@@ -2,7 +2,7 @@
 # DAFTAR SKILL CLAUDE CODE (GLOBAL)
 # Lokasi pasang: ~/.claude/skills/<nama-skill>/
 # Pakai: jalankan skrip ini, atau salin perintah di bawah ke terminal
-# dengan "bash install-skills.sh" (baris non-perintah ditandai komentar #).
+# (baris non-perintah ditandai komentar #).
 # Skill baru terbaca setelah sesi Claude Code dimulai ulang.
 
 # ---------------------------------------------------------------
