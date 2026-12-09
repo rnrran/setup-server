@@ -4,8 +4,8 @@ English | [Bahasa Indonesia](README.id.md)
 
 A collection of Ubuntu server setup scripts, run through a single main script.
 
-> Note: script comments and this README are in English. The help text and
-> runtime messages printed by the scripts are currently in Indonesian.
+> Note: script comments, `--help` text, and this README are in English. Progress and
+> status messages printed by the individual scripts while they run are still in Indonesian.
 
 ## Quick start
 
