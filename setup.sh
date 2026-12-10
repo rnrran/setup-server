@@ -17,6 +17,7 @@ TASKS=(
   "conda|dev/install-conda.sh|1||System-wide Miniconda"
   "agents|dev/install-agents.sh|0||Claude Code, Codex, Antigravity, OpenCode, Orca"
   "skills|dev/install-skills.sh|0||Global Claude Code skills (find-skills, conventional-commit, frontend-slides)"
+  "monitoring|monitoring/setup-monitoring.sh|1||Netdata: CPU, RAM, disk, network and per-user dashboard over Tailscale"
 )
 
 t_field() { local IFS='|'; local -a f; read -ra f <<<"$1"; echo "${f[$2]}"; }
