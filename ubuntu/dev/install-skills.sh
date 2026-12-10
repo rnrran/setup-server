@@ -1,56 +1,98 @@
 #!/usr/bin/env bash
-# CLAUDE CODE SKILLS (GLOBAL)
-# Install location: ~/.claude/skills/<nama-skill>/
-# Usage: run this script, or copy the commands below into a terminal
-# (non-command lines are marked as # comments).
-# New skills are picked up after restarting the Claude Code session.
-
-# ---------------------------------------------------------------
-# SUMMARY
-# ---------------------------------------------------------------
-# 1. find-skills          https://github.com/vercel-labs/skills/blob/main/skills/find-skills/SKILL.md
-# 2. conventional-commit  https://github.com/github/awesome-copilot/blob/main/skills/conventional-commit/SKILL.md
-# 3. frontend-slides      https://github.com/zarazhangrui/frontend-slides.git
-# 4. MengTo/Skills        https://github.com/MengTo/Skills.git  (NOT global, only cloned to ~/Skills)
+# Install the manually managed global skills into the single skill source.
+#
+# Single source: ~/.agents/skills/<name>/
+#   Codex and agy read that folder directly.
+#   Claude Code and opencode read ~/.claude/skills, so each skill there is a
+#   symlink to the source.
+#
+# Skills: find-skills, conventional-commit, frontend-slides.
+# The UI/UX group and the platform-synced skills are handled by
+# harness/install.sh, not by this script.
+#
+# Usage: bash install-skills.sh
+# Existing source skills are left untouched. Restart the agents afterwards.
 
 set -euo pipefail
-SK="$HOME/.claude/skills"
-mkdir -p "$SK"
 
-# ---------------------------------------------------------------
-# 1. find-skills (global)
-# ---------------------------------------------------------------
-mkdir -p "$SK/find-skills"
-curl -fsSL https://raw.githubusercontent.com/vercel-labs/skills/main/skills/find-skills/SKILL.md \
-  -o "$SK/find-skills/SKILL.md"
-
-# ---------------------------------------------------------------
-# 2. conventional-commit (global)
-# ---------------------------------------------------------------
-mkdir -p "$SK/conventional-commit"
-curl -fsSL https://raw.githubusercontent.com/github/awesome-copilot/main/skills/conventional-commit/SKILL.md \
-  -o "$SK/conventional-commit/SKILL.md"
-
-# ---------------------------------------------------------------
-# 3. frontend-slides (global)
-# ---------------------------------------------------------------
+SOURCE="$HOME/.agents/skills"
+CLAUDE_SKILLS="$HOME/.claude/skills"
+BACKUP_DIR="$HOME/.agents/backups/$(date +%Y%m%d%H%M%S)-$$"
 TMP="$(mktemp -d)"
-git clone -q --depth 1 https://github.com/zarazhangrui/frontend-slides.git "$TMP/fs"
-mkdir -p "$SK/frontend-slides"
-cp -r "$TMP/fs/SKILL.md" "$TMP/fs/viewport-base.css" "$TMP/fs/html-template.md" \
-      "$TMP/fs/animation-patterns.md" "$TMP/fs/STYLE_PRESETS.md" "$TMP/fs/scripts" \
-      "$TMP/fs/bold-template-pack" "$TMP/fs/LICENSE" "$SK/frontend-slides/"
-rm -rf "$TMP"
+trap 'rm -rf "$TMP"' EXIT
 
-# ---------------------------------------------------------------
-# 4. MengTo/Skills (NOT global: 277 skills, only stored in ~/Skills)
-#    Per project, copy the skills you need, for example:
-#    mkdir -p .claude/skills && cp -r ~/Skills/agent-skills/web-design/landing-page .claude/skills/
-#    Categories: 3d, codex, game-combat, game-development, illustration,
-#    mac-development, media, procedural-film, ui, video-editing, web-design, workflow
-# ---------------------------------------------------------------
+say() { printf '%s\n' "$*"; }
+
+# Install one skill into the source if it is not there yet.
+# install_into_source NAME INSTALL_FUNCTION
+install_into_source() {
+  local name="$1" fn="$2"
+  if [ -f "$SOURCE/$name/SKILL.md" ]; then
+    say "  already in source: $name"
+    return
+  fi
+  rm -rf "${SOURCE:?}/${name}"
+  mkdir -p "$SOURCE/$name"
+  "$fn" "$SOURCE/$name"
+  say "  installed into source: $name"
+}
+
+# Point ~/.claude/skills/NAME at the source. A real folder there is moved to
+# the source when the source has no copy, otherwise backed up (never overwritten).
+link_for_claude() {
+  local name="$1" path="$CLAUDE_SKILLS/$1"
+  mkdir -p "$CLAUDE_SKILLS"
+  if [ -L "$path" ] && [ "$(readlink -f "$path")" = "$(readlink -f "$SOURCE/$name")" ]; then
+    say "  ok: $name"
+    return
+  fi
+  if [ -d "$path" ] && [ ! -L "$path" ]; then
+    if [ -f "$SOURCE/$name/SKILL.md" ]; then
+      mkdir -p "$BACKUP_DIR"
+      mv "$path" "$BACKUP_DIR/$name"
+      say "  backed up duplicate: $name -> $BACKUP_DIR/$name"
+    else
+      mv "$path" "$SOURCE/$name"
+      say "  moved into source: $name"
+    fi
+  fi
+  rm -f "$path"
+  ln -s "$SOURCE/$name" "$path"
+  say "  linked: $name"
+}
+
+fetch_find_skills() {
+  curl -fsSL https://raw.githubusercontent.com/vercel-labs/skills/main/skills/find-skills/SKILL.md \
+    -o "$1/SKILL.md"
+}
+
+fetch_conventional_commit() {
+  curl -fsSL https://raw.githubusercontent.com/github/awesome-copilot/main/skills/conventional-commit/SKILL.md \
+    -o "$1/SKILL.md"
+}
+
+fetch_frontend_slides() {
+  git clone -q --depth 1 https://github.com/zarazhangrui/frontend-slides.git "$TMP/fs"
+  cp -r "$TMP/fs/SKILL.md" "$TMP/fs/viewport-base.css" "$TMP/fs/html-template.md" \
+        "$TMP/fs/animation-patterns.md" "$TMP/fs/STYLE_PRESETS.md" "$TMP/fs/scripts" \
+        "$TMP/fs/bold-template-pack" "$TMP/fs/LICENSE" "$1/"
+}
+
+say "==> 1. Installing into the source ($SOURCE)"
+mkdir -p "$SOURCE"
+install_into_source find-skills fetch_find_skills
+install_into_source conventional-commit fetch_conventional_commit
+install_into_source frontend-slides fetch_frontend_slides
+
+say "==> 2. Linking for Claude Code and opencode ($CLAUDE_SKILLS)"
+for s in find-skills conventional-commit frontend-slides; do
+  link_for_claude "$s"
+done
+
+# MengTo/Skills is a reference repo, not a global skill set.
 if [ ! -d "$HOME/Skills/.git" ]; then
   git clone -q https://github.com/MengTo/Skills.git "$HOME/Skills"
+  say "==> 3. Cloned MengTo/Skills to ~/Skills (reference only, not global)"
 fi
 
-echo "Done. Restart the Claude Code session so the skills are picked up."
+say "Done. Restart the agent sessions so they reload the skill list."
