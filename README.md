@@ -57,6 +57,7 @@ If one setup fails you are asked whether to continue (skipped with `-y`).
 | `conda` | `ubuntu/dev/install-conda.sh` | yes | System-wide Miniconda for all users |
 | `agents` | `ubuntu/dev/install-agents.sh` | no | Claude Code, Codex CLI, Antigravity CLI, OpenCode, Orca server |
 | `skills` | `ubuntu/dev/install-skills.sh` | no | Global Claude Code skills (find-skills, conventional-commit, frontend-slides) |
+| `monitoring` | `ubuntu/monitoring/setup-monitoring.sh` | yes | Netdata dashboard for CPU, RAM, disk, network, and per-user/process use. Listens on the Tailscale IP and localhost only |
 
 "Root: no" means the script escalates with `sudo` by itself when needed.
 
@@ -73,12 +74,14 @@ setup-server/
 │   │   ├── set-static-ip.sh      id: static-ip
 │   │   ├── setup-terminal.sh     id: terminal
 │   │   └── setup-smb.sh          id: smb
-│   └── dev/                      development tooling
-│       ├── github-ssh-setup.sh   id: github-ssh
-│       ├── dev-stack-setup.sh    id: dev-stack
-│       ├── install-conda.sh      id: conda
-│       ├── install-agents.sh     id: agents
-│       └── install-skills.sh     id: skills
+│   ├── dev/                      development tooling
+│   │   ├── github-ssh-setup.sh   id: github-ssh
+│   │   ├── dev-stack-setup.sh    id: dev-stack
+│   │   ├── install-conda.sh      id: conda
+│   │   ├── install-agents.sh     id: agents
+│   │   └── install-skills.sh     id: skills
+│   └── monitoring/               server monitoring
+│       └── setup-monitoring.sh   id: monitoring
 └── mac/                          (empty, reserved for macOS scripts)
 ```
 
@@ -92,7 +95,9 @@ Every script can also be run on its own, for example `./ubuntu/dev/install-agent
 
 ## Skills note
 
-`install-skills.sh` installs three skills globally into `~/.claude/skills/` and clones
+`install-skills.sh` installs three skills into the single skill source `~/.agents/skills/`
+and links them into `~/.claude/skills/` for Claude Code. Codex and agy read the source directly.
+It clones
 [MengTo/Skills](https://github.com/MengTo/Skills) to `~/Skills` without installing it
 (277 skills). Copy only the ones a project needs into that project's `.claude/skills/`.
 Restart the Claude Code session after installing.

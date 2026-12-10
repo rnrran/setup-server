@@ -57,6 +57,7 @@ Bila satu setup gagal, Anda ditanya mau lanjut atau berhenti (dilewati dengan `-
 | `conda` | `ubuntu/dev/install-conda.sh` | ya | Miniconda system-wide untuk semua user |
 | `agents` | `ubuntu/dev/install-agents.sh` | tidak | Claude Code, Codex CLI, Antigravity CLI, OpenCode, Orca server |
 | `skills` | `ubuntu/dev/install-skills.sh` | tidak | Skill global Claude Code (find-skills, conventional-commit, frontend-slides) |
+| `monitoring` | `ubuntu/monitoring/setup-monitoring.sh` | ya | Dashboard Netdata untuk CPU, RAM, disk, jaringan, dan pemakaian per user/proses. Hanya listen di IP Tailscale dan localhost |
 
 "Root: tidak" berarti skrip naik ke `sudo` sendiri bila perlu.
 
@@ -73,12 +74,14 @@ setup-server/
 │   │   ├── set-static-ip.sh      id: static-ip
 │   │   ├── setup-terminal.sh     id: terminal
 │   │   └── setup-smb.sh          id: smb
-│   └── dev/                      perkakas pengembangan
-│       ├── github-ssh-setup.sh   id: github-ssh
-│       ├── dev-stack-setup.sh    id: dev-stack
-│       ├── install-conda.sh      id: conda
-│       ├── install-agents.sh     id: agents
-│       └── install-skills.sh     id: skills
+│   ├── dev/                      perkakas pengembangan
+│   │   ├── github-ssh-setup.sh   id: github-ssh
+│   │   ├── dev-stack-setup.sh    id: dev-stack
+│   │   ├── install-conda.sh      id: conda
+│   │   ├── install-agents.sh     id: agents
+│   │   └── install-skills.sh     id: skills
+│   └── monitoring/               monitoring server
+│       └── setup-monitoring.sh   id: monitoring
 └── mac/                          (kosong, disiapkan untuk skrip macOS)
 ```
 
@@ -92,7 +95,9 @@ Tiap skrip tetap bisa dijalankan sendiri, misalnya `./ubuntu/dev/install-agents.
 
 ## Catatan skill
 
-`install-skills.sh` memasang tiga skill secara global ke `~/.claude/skills/` dan meng-clone
+`install-skills.sh` memasang tiga skill ke sumber tunggal `~/.agents/skills/`
+dan menautkannya ke `~/.claude/skills/` untuk Claude Code. Codex dan agy membaca sumber itu langsung.
+Skrip ini juga meng-clone
 [MengTo/Skills](https://github.com/MengTo/Skills) ke `~/Skills` tanpa memasangnya
 (277 skill). Salin hanya yang dibutuhkan ke `.claude/skills/` pada proyek terkait.
 Mulai ulang sesi Claude Code setelah pemasangan.
