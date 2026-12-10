@@ -13,6 +13,11 @@ CONF_DIR="${NETDATA_CONF_DIR:-/etc/netdata}"
 CONF_FILE="$CONF_DIR/netdata.conf"
 OPT_OUT_FILE="$CONF_DIR/.opt-out-from-anonymous-statistics"
 REPO_BASE="https://repository.netdata.cloud/repos/repoconfig/ubuntu"
+REPO_URI="http://repository.netdata.cloud/repos/stable/ubuntu/"
+KEY_URL="https://repository.netdata.cloud/netdatabot.gpg.key"
+KEY_FPR="6E155DC153906B73765A74A99DD4A74CECFA8F4F"   # Netdatabot signing key, from the Netdata docs
+KEYRING="${NETDATA_KEYRING:-/usr/share/keyrings/netdata-archive-keyring.gpg}"
+SOURCES_FILE="${NETDATA_SOURCES_FILE:-/etc/apt/sources.list.d/netdata.sources}"
 
 BIND=""
 PORT=19999
@@ -166,25 +171,53 @@ install_package() {
     return
   fi
 
-  local url="${REPO_BASE}/${CODENAME}/netdata-repo_latest.${CODENAME}_all.deb"
-  if [ "$DRY" = 0 ] && ! curl -fsI "$url" >/dev/null 2>&1; then
-    die "no Netdata repository config for Ubuntu '${CODENAME}' at ${url}. Check the Netdata apt packaging docs."
-  fi
+  local repoconfig="https://repository.netdata.cloud/repos/repoconfig/ubuntu/${CODENAME}/netdata-repo_latest.${CODENAME}_all.deb"
 
-  if dpkg -s netdata-repo >/dev/null 2>&1; then
+  if [ "$DRY" = 1 ]; then
+    printf '  [dry-run] use the Netdata apt repository for %s (repoconfig package if published, otherwise manual signed repo)\n' "$CODENAME"
+  elif dpkg -s netdata-repo >/dev/null 2>&1; then
     log "  netdata repository config already present"
-  elif [ "$DRY" = 1 ]; then
-    printf '  [dry-run] download %s and install it with apt\n' "$url"
-  else
+  elif curl -fsI "$repoconfig" >/dev/null 2>&1; then
     local tmp; tmp="$(mktemp -d)"
-    curl -fsSL -o "$tmp/netdata-repo.deb" "$url"
+    curl -fsSL -o "$tmp/netdata-repo.deb" "$repoconfig"
     DEBIAN_FRONTEND=noninteractive apt-get install -y "$tmp/netdata-repo.deb"
     rm -rf "$tmp"
+    log "  repository added from repoconfig package"
+  else
+    add_manual_repo
   fi
 
   run apt-get update
   run env DEBIAN_FRONTEND=noninteractive apt-get install -y netdata
   CHANGED=1
+}
+
+# Manual signed repository (documented fallback for releases without a repoconfig package).
+# The suite must exist at REPO_URI; the key fingerprint is checked before it is trusted.
+add_manual_repo() {
+  local suite_url="${REPO_URI}${CODENAME}/Release"
+  curl -fsI "$suite_url" >/dev/null 2>&1 || die "Netdata repository has no suite '${CODENAME}' at ${REPO_URI}"
+
+  local tmp; tmp="$(mktemp -d)"
+  curl -fsSL -o "$tmp/netdata.key" "$KEY_URL"
+  command -v gpg >/dev/null 2>&1 || DEBIAN_FRONTEND=noninteractive apt-get install -y gnupg
+  local fpr
+  fpr="$(gpg --batch --show-keys --with-colons "$tmp/netdata.key" | awk -F: '$1=="fpr"{print $10; exit}')"
+  [ "$fpr" = "$KEY_FPR" ] || { rm -rf "$tmp"; die "Netdata key fingerprint mismatch: got '${fpr}', expected '${KEY_FPR}'"; }
+  gpg --batch --yes --dearmor -o "$KEYRING" "$tmp/netdata.key"
+  chmod 0644 "$KEYRING"
+
+  cat > "$tmp/netdata.sources" <<SRC
+Types: deb
+URIs: ${REPO_URI}
+Suites: ${CODENAME}/
+Signed-By: ${KEYRING}
+By-Hash: Yes
+Enabled: Yes
+SRC
+  install -m 0644 "$tmp/netdata.sources" "$SOURCES_FILE"
+  rm -rf "$tmp"
+  log "  repository added (manual signed source, suite ${CODENAME}/, key ${KEY_FPR})"
 }
 
 apply_telemetry() {
