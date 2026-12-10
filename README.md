@@ -96,3 +96,5 @@ Every script can also be run on its own, for example `./ubuntu/dev/install-agent
 [MengTo/Skills](https://github.com/MengTo/Skills) to `~/Skills` without installing it
 (277 skills). Copy only the ones a project needs into that project's `.claude/skills/`.
 Restart the Claude Code session after installing.
+
+For the shared Codex and Claude Code setup, see [Agent harness setup](harness/README.md).

@@ -96,3 +96,5 @@ Tiap skrip tetap bisa dijalankan sendiri, misalnya `./ubuntu/dev/install-agents.
 [MengTo/Skills](https://github.com/MengTo/Skills) ke `~/Skills` tanpa memasangnya
 (277 skill). Salin hanya yang dibutuhkan ke `.claude/skills/` pada proyek terkait.
 Mulai ulang sesi Claude Code setelah pemasangan.
+
+Untuk setup Codex dan Claude Code yang dipakai bersama, lihat [Agent harness setup](harness/README.md).
