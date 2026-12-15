@@ -180,15 +180,15 @@ install_package() {
   elif curl -fsI "$repoconfig" >/dev/null 2>&1; then
     local tmp; tmp="$(mktemp -d)"
     curl -fsSL -o "$tmp/netdata-repo.deb" "$repoconfig"
-    DEBIAN_FRONTEND=noninteractive apt-get install -y "$tmp/netdata-repo.deb"
+    DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=600 install -y "$tmp/netdata-repo.deb"
     rm -rf "$tmp"
     log "  repository added from repoconfig package"
   else
     add_manual_repo
   fi
 
-  run apt-get update
-  run env DEBIAN_FRONTEND=noninteractive apt-get install -y netdata
+  run apt-get -o DPkg::Lock::Timeout=600 update
+  run env DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=600 install -y netdata
   CHANGED=1
 }
 
@@ -200,7 +200,7 @@ add_manual_repo() {
 
   local tmp; tmp="$(mktemp -d)"
   curl -fsSL -o "$tmp/netdata.key" "$KEY_URL"
-  command -v gpg >/dev/null 2>&1 || DEBIAN_FRONTEND=noninteractive apt-get install -y gnupg
+  command -v gpg >/dev/null 2>&1 || DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=600 install -y gnupg
   local fpr
   fpr="$(gpg --batch --show-keys --with-colons "$tmp/netdata.key" | awk -F: '$1=="fpr"{print $10; exit}')"
   [ "$fpr" = "$KEY_FPR" ] || { rm -rf "$tmp"; die "Netdata key fingerprint mismatch: got '${fpr}', expected '${KEY_FPR}'"; }

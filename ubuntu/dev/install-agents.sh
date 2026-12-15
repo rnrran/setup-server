@@ -184,7 +184,7 @@ if [ "${#need[@]}" -gt 0 ]; then
   if [ "$DRY" = 1 ]; then echo "    [dry-run] apt-get install -y curl git ca-certificates tar coreutils"
   elif command -v apt-get >/dev/null; then
     export DEBIAN_FRONTEND=noninteractive
-    for i in 1 2 3; do apt-get install -y --fix-missing curl git ca-certificates tar coreutils && break
+    for i in 1 2 3; do apt-get -o DPkg::Lock::Timeout=600 install -y --fix-missing curl git ca-certificates tar coreutils && break
       echo "apt failed ($i/3), running apt update and retrying..."; apt-get update -y || true; sleep 3; done
   else die "Install manually: ${need[*]}"; fi
 fi
@@ -207,6 +207,14 @@ case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$P
   done
 }
 ensure_path
+
+# ~/.local must belong to the target user (an older run may have left it root-owned -> EACCES on ~/.local/share)
+if [ "$DRY" = 0 ] && [ "$(id -u)" -eq 0 ]; then
+  for d in "$THOME/.local" "$THOME/.local/bin" "$THOME/.local/share" "$THOME/.cache" "$THOME/.config"; do
+    [ -e "$d" ] || install -d -o "$TARGET" -g "$(id -gn "$TARGET")" "$d"
+  done
+  find "$THOME/.local" "$THOME/.cache" "$THOME/.config" -xdev -user root -exec chown -h "$TARGET:" {} + 2>/dev/null || true
+fi
 
 # ---------------------------------------------------------------- components
 if [ "$DO_CLAUDE" = 1 ]; then

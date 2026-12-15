@@ -94,9 +94,9 @@ log() { printf '\n\033[1;32m==> %s\033[0m\n' "$*"; }
 apt_install() {
   local i
   for i in 1 2 3; do
-    if $SUDO apt-get install -y --fix-missing "$@"; then return 0; fi
+    if $SUDO apt-get -o DPkg::Lock::Timeout=600 install -y --fix-missing "$@"; then return 0; fi
     echo "apt failed (attempt $i/3). Refreshing the package index and retrying..."
-    $SUDO apt-get update -y || true
+    $SUDO apt-get -o DPkg::Lock::Timeout=600 update -y || true
     sleep 3
   done
   return 1
@@ -124,7 +124,7 @@ run_as_target() {  # run a command as the target user (login shell)
 
 # ---------------------------------------------------------------- 1. Base
 log "1/7 Base packages"
-$SUDO apt-get update -y
+$SUDO apt-get -o DPkg::Lock::Timeout=600 update -y
 apt_install ca-certificates curl gnupg git unzip zip build-essential \
   software-properties-common supervisor jq lsb-release
 
@@ -136,13 +136,13 @@ if [ "$SKIP_DOCKER" = 0 ]; then
   if curl -fsSL "https://download.docker.com/linux/$ID/gpg" | $SUDO gpg --dearmor --yes -o /etc/apt/keyrings/docker.gpg \
      && echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] https://download.docker.com/linux/$ID $CODENAME stable" \
         | $SUDO tee /etc/apt/sources.list.d/docker.list >/dev/null \
-     && $SUDO apt-get update -y \
+     && $SUDO apt-get -o DPkg::Lock::Timeout=600 update -y \
      && apt_install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin; then
     echo "Docker installed from the official repo."
   else
     echo "The official Docker repo does not support $CODENAME yet, using the distro package (docker.io)."
     $SUDO rm -f /etc/apt/sources.list.d/docker.list
-    $SUDO apt-get update -y
+    $SUDO apt-get -o DPkg::Lock::Timeout=600 update -y
     apt_install docker.io docker-compose-v2
   fi
   $SUDO systemctl enable --now docker
@@ -168,7 +168,7 @@ if [ -n "$PHPVER" ]; then
     echo "then re-run the script without --php."; exit 1
   fi
   $SUDO add-apt-repository -y ppa:ondrej/php
-  $SUDO apt-get update -y
+  $SUDO apt-get -o DPkg::Lock::Timeout=600 update -y
   if ! apt-cache policy "php${PHPVER}-cli" | grep -q 'Candidate: [0-9]'; then
     echo "php${PHPVER}-cli is not available in the PPA for this release."
     echo "Use the default PHP (without --php) or Docker/Laravel Sail."; exit 1
