@@ -219,7 +219,7 @@ if [ "${#need[@]}" -gt 0 ]; then
   if [ "$DRY" = 1 ]; then echo "    [dry-run] apt-get install -y ${need[*]}"
   elif command -v apt-get >/dev/null; then
     export DEBIAN_FRONTEND=noninteractive
-    for i in 1 2 3; do apt-get install -y --fix-missing "${need[@]}" && break
+    for i in 1 2 3; do apt-get -o DPkg::Lock::Timeout=600 install -y --fix-missing "${need[@]}" && break
       echo "apt failed ($i/3), running apt update and retrying..."; apt-get update -y || true; sleep 3; done
   else die "Install manually: ${need[*]}"; fi
 else
@@ -239,10 +239,10 @@ if [ "${#opt_pkgs[@]}" -gt 0 ]; then
   if [ "$DRY" = 1 ]; then echo "    [dry-run] apt-get install -y (one by one) ${opt_pkgs[*]}"
   elif command -v apt-get >/dev/null; then
     export DEBIAN_FRONTEND=noninteractive
-    apt-get update -y >/dev/null 2>&1 || true
+    apt-get -o DPkg::Lock::Timeout=600 update -y >/dev/null 2>&1 || true
     for p in "${opt_pkgs[@]}"; do
       dpkg -s "$p" >/dev/null 2>&1 && continue
-      apt-get install -y "$p" >/dev/null 2>&1 && echo "  installed: $p" || warn "package '$p' failed to install/does not exist; the related feature is skipped."
+      apt-get -o DPkg::Lock::Timeout=600 install -y "$p" >/dev/null 2>&1 && echo "  installed: $p" || warn "package '$p' failed to install/does not exist; the related feature is skipped."
     done
   else warn "apt-get not found; install manually: ${opt_pkgs[*]}"; fi
 fi
@@ -480,7 +480,9 @@ esac
 AGEOF
 if [ "$DRY" = 1 ]; then echo "    [dry-run] install $THOME/.local/bin/ag"
 else
-  install -d -o "$TARGET" -g "$(id -gn "$TARGET")" "$THOME/.local/bin"
+  # install -d only sets the owner of the last directory; create each level so ~/.local is not left root-owned
+  for d in "$THOME/.local" "$THOME/.local/bin"; do install -d -o "$TARGET" -g "$(id -gn "$TARGET")" "$d"; done
+  chown "$TARGET:" "$THOME/.local" 2>/dev/null || true   # repair a root-owned ~/.local left by an older run
   install -m 755 -o "$TARGET" -g "$(id -gn "$TARGET")" "$AG_TMP" "$THOME/.local/bin/ag"
 fi
 rm -f "$AG_TMP"

@@ -136,7 +136,7 @@ if [ "${#need[@]}" -gt 0 ]; then
   if [ "$DRY" = 1 ]; then echo "    [dry-run] apt-get install -y curl ca-certificates tar coreutils"
   elif command -v apt-get >/dev/null; then
     export DEBIAN_FRONTEND=noninteractive
-    for i in 1 2 3; do apt-get install -y --fix-missing curl ca-certificates tar coreutils && break
+    for i in 1 2 3; do apt-get -o DPkg::Lock::Timeout=600 install -y --fix-missing curl ca-certificates tar coreutils && break
       echo "apt failed ($i/3), running apt update and retrying..."; apt-get update -y || true; sleep 3; done
   else die "Install manually: ${need[*]}"; fi
 fi

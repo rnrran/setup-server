@@ -490,7 +490,7 @@ say "Installing Samba"
 export DEBIAN_FRONTEND=noninteractive
 if ! command -v smbd >/dev/null; then
   for i in 1 2 3; do
-    apt-get install -y --fix-missing samba && break
+    apt-get -o DPkg::Lock::Timeout=600 install -y --fix-missing samba && break
     echo "apt failed ($i/3), running apt update and retrying..."; apt-get update -y || true; sleep 3
   done
 fi

@@ -78,7 +78,7 @@ fi
 
 ARCH=$(uname -m)
 case "$ARCH" in x86_64|aarch64) ;; *) echo "Architecture $ARCH is not supported by this script"; exit 1 ;; esac
-command -v curl >/dev/null || { apt-get update -y && apt-get install -y curl; }
+command -v curl >/dev/null || { apt-get -o DPkg::Lock::Timeout=600 update -y && apt-get -o DPkg::Lock::Timeout=600 install -y curl; }
 
 if [ -x "$PREFIX/bin/conda" ]; then
   echo "conda is already installed at $PREFIX."
