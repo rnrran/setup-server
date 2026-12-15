@@ -21,7 +21,10 @@ OPTIONS
   --orca-version VER    Install a specific Orca version (e.g. 1.2.3). Default: latest
   --orca-port PORT      Orca service port (default 6768)
   --orca-address ADDR   Address for the pairing link (default: this server's Tailscale IP; Tailscale must be up)
-  --pair                Create an Orca pairing link at the end (the link is an access key, do not share it)
+  --pair                Create an Orca pairing link for the Mac app at the end (the link is an access key, do not share it)
+  --pair-mobile         Also create a pairing link for a phone (orca-ide pair --mobile) at the end
+  --pair-only           Only create pairing link(s) on an existing install (no install/update); combine with
+                        --pair and/or --pair-mobile (default: Mac link)
   --dry-run             Show the steps without changing anything
   -y, --yes             Do not ask for confirmation
   --status              Show the Orca version and service status
@@ -30,7 +33,8 @@ OPTIONS
 
 EXAMPLES
   ./install-orca.sh -y
-  ./install-orca.sh --orca-address 100.64.237.6 --pair
+  ./install-orca.sh --orca-address 100.64.237.6 --pair --pair-mobile
+  ./install-orca.sh --pair-only --pair-mobile       # new phone link, nothing is reinstalled
   ./install-orca.sh --status
 
 NOTES
@@ -41,7 +45,7 @@ EOF
 }
 
 ORIG_ARGS=("$@")
-TARGET=""; DRY=0; YES=0; STATUS=0; PAIR=0; ASK_OPTS=1; EXIST_MODE=""
+TARGET=""; DRY=0; YES=0; STATUS=0; PAIR=0; PAIR_MOBILE=0; PAIR_ONLY=0; ASK_OPTS=1; EXIST_MODE=""
 ORCA_VERSION=""; ORCA_PORT=6768; ORCA_ADDR=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -51,6 +55,8 @@ while [ $# -gt 0 ]; do
     --orca-port) shift; ORCA_PORT="${1:?--orca-port needs a value}"; ASK_OPTS=0 ;;
     --orca-address) shift; ORCA_ADDR="${1:?--orca-address needs a value}"; ASK_OPTS=0 ;;
     --pair) PAIR=1; ASK_OPTS=0 ;;
+    --pair-mobile) PAIR_MOBILE=1; ASK_OPTS=0 ;;
+    --pair-only) PAIR_ONLY=1; ASK_OPTS=0 ;;
     --dry-run) DRY=1 ;;
     -y|--yes) YES=1 ;;
     --status) STATUS=1 ;;
@@ -110,6 +116,15 @@ TUID="$(id -u "$TARGET" 2>/dev/null || echo 1000)"
 ts_ip() { command -v tailscale >/dev/null && tailscale ip -4 2>/dev/null | head -n1 || true; }
 addr_default() { local a="${ORCA_ADDR:-$(ts_ip)}"; echo "${a:-$(hostname)}"; }
 
+make_pair() {  # make_pair [--mobile] -> prints the pairing link; retries while Orca is still starting
+  local i
+  for i in 1 2 3 4 5 6; do
+    if runuser -u "$TARGET" -- env HOME="$THOME" XDG_RUNTIME_DIR="/run/user/$TUID" /opt/orca-server/bin/orca-ide pair "$@" --address "$(addr_default)"; then return 0; fi
+    [ "$i" -lt 6 ] && { echo "  Orca is not ready yet, retrying in 5 s ($i/6)..."; sleep 5; }
+  done
+  return 1
+}
+
 # ---------------------------------------------------------------- status
 if [ "$STATUS" = 1 ]; then
   if [ -x /opt/orca-server/bin/orca-ide ]; then
@@ -121,6 +136,21 @@ if [ "$STATUS" = 1 ]; then
   else
     printf '%-14s %-34s %s\n' orca-ide "-" "(not installed)"
   fi
+  exit 0
+fi
+
+# ---------------------------------------------------------------- pair only (no install)
+if [ "$PAIR_ONLY" = 1 ]; then
+  [ -x /opt/orca-server/bin/orca-ide ] || die "Orca is not installed yet. Run without --pair-only."
+  [ "$PAIR" = 1 ] || [ "$PAIR_MOBILE" = 1 ] || PAIR=1
+  if [ -z "$ORCA_ADDR" ] && [ -z "$(ts_ip)" ]; then die "Tailscale is not up (no address for the link). Run: ./setup.sh tailscale (or pass --orca-address)"; fi
+  if [ "$DRY" = 1 ]; then
+    [ "$PAIR" = 1 ] && echo "[dry-run] orca-ide pair --address $(addr_default)"
+    [ "$PAIR_MOBILE" = 1 ] && echo "[dry-run] orca-ide pair --mobile --address $(addr_default)"
+    exit 0
+  fi
+  if [ "$PAIR" = 1 ]; then say "Orca pairing link: Mac (secret: anyone with this link can access the server)"; make_pair || die "Failed to create the link. Check: sudo $0 --status"; fi
+  if [ "$PAIR_MOBILE" = 1 ]; then say "Orca pairing link: phone (secret: anyone with this link can access the server)"; make_pair --mobile || die "Failed to create the mobile link. Check: orca-ide pair --help"; fi
   exit 0
 fi
 
@@ -155,8 +185,9 @@ if [ "$YES" = 0 ] && [ "$DRY" = 0 ]; then
     [[ -z "$ORCA_VERSION" || "$ORCA_VERSION" =~ ^[0-9A-Za-z._-]+$ ]] || die "Invalid version: $v"
     read -rp "  2) Port [$ORCA_PORT]: " v; ORCA_PORT="${v:-$ORCA_PORT}"
     [[ "$ORCA_PORT" =~ ^[0-9]{1,5}$ ]] && [ "$ORCA_PORT" -ge 1 ] && [ "$ORCA_PORT" -le 65535 ] || die "Invalid port: $ORCA_PORT"
-    read -rp "  3) Create a pairing link at the end? [y/N]: " v; [ "${v:-n}" = y ] && PAIR=1 || PAIR=0
-    echo "Orca        : ${ORCA_VERSION:-latest}, port $ORCA_PORT, pairing address $(addr_default), link $([ "$PAIR" = 1 ] && echo yes || echo no)"
+    read -rp "  3) Create a pairing link for the Mac app at the end? [y/N]: " v; [ "${v:-n}" = y ] && PAIR=1 || PAIR=0
+    read -rp "  4) Also create a pairing link for a phone (orca-ide pair --mobile)? [y/N]: " v; [ "${v:-n}" = y ] && PAIR_MOBILE=1 || PAIR_MOBILE=0
+    echo "Orca        : ${ORCA_VERSION:-latest}, port $ORCA_PORT, pairing address $(addr_default), Mac link $([ "$PAIR" = 1 ] && echo yes || echo no), phone link $([ "$PAIR_MOBILE" = 1 ] && echo yes || echo no)"
   fi
   read -rp "Continue? [y/N] " a; [ "${a:-n}" = y ] || { echo "Cancelled."; exit 1; }
 fi
@@ -228,14 +259,12 @@ install_orca
 # ---------------------------------------------------------------- summary
 ADDR="$(addr_default)"
 if [ "$PAIR" = 1 ] && [ "$DRY" = 0 ]; then
-  say "Orca pairing link (secret: anyone with this link can access the server)"
-  # the runtime metadata can appear a few seconds after the port: retry before giving up
-  paired=0
-  for i in 1 2 3 4 5 6; do
-    if runuser -u "$TARGET" -- env HOME="$THOME" XDG_RUNTIME_DIR="/run/user/$TUID" /opt/orca-server/bin/orca-ide pair --address "$ADDR"; then paired=1; break; fi
-    [ "$i" -lt 6 ] && { echo "  Orca is not ready yet, retrying in 5 s ($i/6)..."; sleep 5; }
-  done
-  [ "$paired" = 1 ] || warn "Failed to create the link; try manually (below)."
+  say "Orca pairing link: Mac (secret: anyone with this link can access the server)"
+  make_pair || warn "Failed to create the link; try manually (below)."
+fi
+if [ "$PAIR_MOBILE" = 1 ] && [ "$DRY" = 0 ]; then
+  say "Orca pairing link: phone (secret: anyone with this link can access the server)"
+  make_pair --mobile || warn "Failed to create the mobile link; try manually (below)."
 fi
 
 cat <<EOF
@@ -244,8 +273,12 @@ ORCA (agents run on the server, UI on the Mac)
   1. Mac and server on the same tailnet. Install the Orca app on the Mac.
   2. On the server create a link:  orca-ide pair --address $ADDR
   3. Mac: Settings -> Remote Orca Servers -> Add server -> paste the link -> Connect
+     Phone: create a phone link with  orca-ide pair --mobile --address $ADDR  (the phone must be on the same tailnet)
   4. Log the agents in on the SERVER (a laptop login does not carry over): claude / codex (see ./setup.sh agents),
      or an Orca account: orca-ide account add --agent claude  |  --agent codex
+  Pair commands : Mac    orca-ide pair --address $ADDR
+                  Phone  orca-ide pair --mobile --address $ADDR   (more options: orca-ide pair --help)
+                  Later  sudo $0 --pair-only [--pair] [--pair-mobile]   (does not reinstall)
   Revoke access : orca-ide pair devices --environment local ; orca-ide pair revoke ID --environment local
   Status        : sudo $0 --status
 
