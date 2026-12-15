@@ -57,6 +57,8 @@ OPTIONS
   --port N            Dashboard port (default 19999)
   --serve             Publish through 'tailscale serve' (https://<machine>.<tailnet>.ts.net)
   --allow-telemetry   Do not opt out of anonymous telemetry (default: opt out)
+  --update            If Netdata is already installed, update without asking
+  --skip-installed    If Netdata is already installed, show the current setup and do nothing
   --status            Show service, listening sockets, API check, telemetry and serve state
   --uninstall         Stop and purge netdata, remove the managed block and the tailscale serve entry.
                       Data in /var/lib/netdata is kept.
@@ -81,6 +83,21 @@ log()  { printf '%s\n' "$*"; }
 step() { printf '\n==> %s\n' "$*"; }
 warn() { printf 'WARN: %s\n' "$*" >&2; }
 die()  { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
+EXIST_MODE=""; CFG_OPT=0
+
+# Already installed? EXIST_MODE comes from --update / --skip-installed.
+decide_existing() {  # decide_existing NAME  -> returns to update, or exits 0 when skipping
+  local name="$1" a
+  case "${EXIST_MODE:-}" in
+    skip) echo "Skipped: $name is already installed (--skip-installed)."; exit 0 ;;
+    update) return 0 ;;
+  esac
+  if [ "$DRY" = 1 ]; then echo "(dry-run) $name is already installed; a real run asks: skip or update."; return 0; fi
+  if [ "$YES" = 1 ]; then echo "$name is already installed: updating (-y)."; return 0; fi
+  [ -t 0 ] || return 0
+  read -rp "$name is already installed. [S]kip or [U]pdate? [S/u] " a
+  case "${a:-s}" in u|U|update|UPDATE) return 0 ;; *) echo "Skipped."; exit 0 ;; esac
+}
 
 # Run a command, or only print it in dry-run mode.
 run() {
@@ -383,6 +400,14 @@ uninstall() {
 install_all() {
   require_root
   os_check
+
+  if dpkg -s netdata >/dev/null 2>&1; then
+    step "Netdata is already installed (current setup)"
+    log "  version: $(netdata -v 2>/dev/null | head -n1 || echo '?')"
+    show_status
+    decide_existing "Netdata"
+  fi
+
   resolve_bind
 
   step "1. Netdata package (apt, Ubuntu ${CODENAME})"
@@ -435,10 +460,12 @@ HAS_OPT=0
 while [ $# -gt 0 ]; do
   case "$1" in
     -h|--help) usage; exit 0 ;;
-    --bind) shift; BIND="${1:?--bind needs an address}"; HAS_OPT=1 ;;
-    --port) shift; PORT="${1:?--port needs a number}"; HAS_OPT=1 ;;
-    --serve) SERVE=1; HAS_OPT=1 ;;
-    --allow-telemetry) TELEMETRY=1; HAS_OPT=1 ;;
+    --bind) shift; BIND="${1:?--bind needs an address}"; HAS_OPT=1; CFG_OPT=1 ;;
+    --port) shift; PORT="${1:?--port needs a number}"; HAS_OPT=1; CFG_OPT=1 ;;
+    --serve) SERVE=1; HAS_OPT=1; CFG_OPT=1 ;;
+    --allow-telemetry) TELEMETRY=1; HAS_OPT=1; CFG_OPT=1 ;;
+    --update) EXIST_MODE=update; HAS_OPT=1 ;;
+    --skip-installed) EXIST_MODE=skip; HAS_OPT=1 ;;
     --status) MODE=status ;;
     --uninstall) MODE=uninstall ;;
     --dry-run) DRY=1; HAS_OPT=1 ;;
@@ -447,6 +474,9 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
+
+# explicit config options mean the user wants to (re)configure
+[ -n "$EXIST_MODE" ] || [ "$CFG_OPT" = 0 ] || EXIST_MODE=update
 
 [[ "$PORT" =~ ^[0-9]+$ ]] && [ "$PORT" -ge 1 ] && [ "$PORT" -le 65535 ] || die "invalid --port: $PORT"
 
@@ -475,7 +505,7 @@ case "$MODE" in
     uninstall
     ;;
   install)
-    if [ "$YES" = 0 ] && [ "$DRY" = 0 ] && [ -t 0 ]; then
+    if [ "$YES" = 0 ] && [ "$DRY" = 0 ] && [ -t 0 ] && ! dpkg -s netdata >/dev/null 2>&1; then
       read -rp "Install or update Netdata on this server? [Y/n] " ans
       case "${ans:-y}" in y|Y|yes|YES) ;; *) echo "Cancelled."; exit 1 ;; esac
     fi

@@ -25,6 +25,8 @@ OPTIONS
   --dry-run             Show the steps without changing anything
   -y, --yes             Do not ask for confirmation
   --status              Show the Orca version and service status
+  --update              If Orca is already installed, update without asking
+  --skip-installed      If Orca is already installed, show the current setup and do nothing
 
 EXAMPLES
   ./install-orca.sh -y
@@ -33,12 +35,13 @@ EXAMPLES
 
 NOTES
   - Orca runs the agents on the server, so install them first (./setup.sh agents).
+  - If Orca is already installed, the current setup is shown and you choose skip or update (-y updates).
   - Running again = updating (/opt/orca-server is replaced and the service is reinstalled).
 EOF
 }
 
 ORIG_ARGS=("$@")
-TARGET=""; DRY=0; YES=0; STATUS=0; PAIR=0; ASK_OPTS=1
+TARGET=""; DRY=0; YES=0; STATUS=0; PAIR=0; ASK_OPTS=1; EXIST_MODE=""
 ORCA_VERSION=""; ORCA_PORT=6768; ORCA_ADDR=""
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -51,10 +54,15 @@ while [ $# -gt 0 ]; do
     --dry-run) DRY=1 ;;
     -y|--yes) YES=1 ;;
     --status) STATUS=1 ;;
+    --update) EXIST_MODE=update ;;
+    --skip-installed) EXIST_MODE=skip ;;
     *) echo "Unknown option: $1"; echo; usage; exit 1 ;;
   esac
   shift
 done
+
+# explicit install options mean the user wants to (re)install
+[ -n "$EXIST_MODE" ] || [ "$ASK_OPTS" = 1 ] || EXIST_MODE=update
 
 [[ "$ORCA_PORT" =~ ^[0-9]{1,5}$ ]] && [ "$ORCA_PORT" -ge 1 ] && [ "$ORCA_PORT" -le 65535 ] || { echo "--orca-port is invalid"; exit 1; }
 [ -z "$ORCA_VERSION" ] || [[ "$ORCA_VERSION" =~ ^[0-9A-Za-z._-]+$ ]] || { echo "--orca-version is invalid"; exit 1; }
@@ -69,6 +77,20 @@ fi
 say()  { printf '\033[1;32m==> %s\033[0m\n' "$*"; }
 warn() { printf '\033[1;33m!!  %s\033[0m\n' "$*"; }
 die()  { printf '\033[1;31mERR %s\033[0m\n' "$*" >&2; exit 1; }
+
+# Already installed? EXIST_MODE comes from --update / --skip-installed.
+decide_existing() {  # decide_existing NAME  -> returns to update, or exits 0 when skipping
+  local name="$1" a
+  case "${EXIST_MODE:-}" in
+    skip) echo "Skipped: $name is already installed (--skip-installed)."; exit 0 ;;
+    update) return 0 ;;
+  esac
+  if [ "$DRY" = 1 ]; then echo "(dry-run) $name is already installed; a real run asks: skip or update."; return 0; fi
+  if [ "$YES" = 1 ]; then echo "$name is already installed: updating (-y)."; return 0; fi
+  [ -t 0 ] || return 0
+  read -rp "$name is already installed. [S]kip or [U]pdate? [S/u] " a
+  case "${a:-s}" in u|U|update|UPDATE) return 0 ;; *) echo "Skipped."; exit 0 ;; esac
+}
 
 # ---------------------------------------------------------------- target user
 if [ -z "$TARGET" ]; then
@@ -100,6 +122,16 @@ if [ "$STATUS" = 1 ]; then
     printf '%-14s %-34s %s\n' orca-ide "-" "(not installed)"
   fi
   exit 0
+fi
+
+# ---------------------------------------------------------------- already installed?
+if [ -x /opt/orca-server/bin/orca-ide ]; then
+  say "Orca is already installed (current setup)"
+  echo "  version : $(/opt/orca-server/bin/orca-ide --version 2>&1 | head -n1 || echo ?)"
+  echo "  service : $(runuser -u "$TARGET" -- env HOME="$THOME" XDG_RUNTIME_DIR="/run/user/$TUID" /opt/orca-server/bin/orca-ide serve service status 2>&1 | head -n1 || echo unknown)"
+  echo "  port    : $(ss -ltnp 2>/dev/null | grep -i orca | awk '{print $4}' | paste -sd' ' - || true)"
+  echo "  address : $(addr_default)"
+  decide_existing "Orca"
 fi
 
 # ---------------------------------------------------------------- confirm

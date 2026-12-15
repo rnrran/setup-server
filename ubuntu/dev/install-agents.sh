@@ -30,6 +30,8 @@ OPTIONS
   --dry-run             Show the steps without changing anything
   -y, --yes             Do not ask for confirmation
   --status              Show the version/location of each component
+  --update              Update components that are already installed without asking
+  --skip-installed      Leave components that are already installed alone (install only the missing ones)
 
 EXAMPLES
   ./install-agents.sh
@@ -38,13 +40,14 @@ EXAMPLES
 
 NOTES
   - Everything is installed AS the target user (not root), so config and logins live in that user's home.
+  - Components that are already installed are listed with their version; you choose skip or update (-y updates).
   - Running again = updating to the latest version (the official installers are idempotent).
   - This script does not log in. See the headless login guide at the end of the output.
 EOF
 }
 
 ORIG_ARGS=("$@")
-TARGET=""; ONLY=""; DRY=0; YES=0; NO_TUI=0; STATUS=0
+EXIST_MODE=""; TARGET=""; ONLY=""; DRY=0; YES=0; NO_TUI=0; STATUS=0
 DO_CLAUDE=1; DO_CODEX=1; DO_AGY=1; DO_OPENCODE=1
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -59,6 +62,8 @@ while [ $# -gt 0 ]; do
     --dry-run) DRY=1 ;;
     -y|--yes) YES=1 ;;
     --status) STATUS=1 ;;
+    --update) EXIST_MODE=update ;;
+    --skip-installed) EXIST_MODE=skip ;;
     *) echo "Unknown option: $1"; echo; usage; exit 1 ;;
   esac
   shift
@@ -173,6 +178,32 @@ if [ "$TUI" = 1 ]; then
   DO_CLAUDE=${C_ON[0]}; DO_CODEX=${C_ON[1]}; DO_AGY=${C_ON[2]}; DO_OPENCODE=${C_ON[3]}
 fi
 [ $((DO_CLAUDE + DO_CODEX + DO_AGY + DO_OPENCODE)) -gt 0 ] || die "No component selected."
+
+# ---------------------------------------------------------------- already installed?
+EXISTING=()
+for c in claude codex agy opencode; do
+  eval "d=\$DO_$(echo "$c" | tr a-z A-Z)"
+  [ "${d:-0}" = 1 ] || continue
+  v="$(ver_of "$c")"; [ "$v" = "-" ] || EXISTING+=("$c")
+done
+if [ ${#EXISTING[@]} -gt 0 ]; then
+  say "Already installed for '$TARGET' (current setup)"
+  for c in "${EXISTING[@]}"; do printf '  %-10s %-34s %s\n' "$c" "$(ver_of "$c")" "$(path_of "$c")"; done
+  keep=0
+  case "$EXIST_MODE" in
+    update) keep=1 ;;
+    skip) keep=0 ;;
+    *) if [ "$DRY" = 1 ] || [ "$YES" = 1 ] || [ ! -t 0 ]; then keep=1
+       else read -rp "[S]kip these or [U]pdate them? [S/u] " a; case "${a:-s}" in u|U|update) keep=1 ;; esac; fi ;;
+  esac
+  if [ "$keep" = 0 ]; then
+    for c in "${EXISTING[@]}"; do
+      case "$c" in claude) DO_CLAUDE=0 ;; codex) DO_CODEX=0 ;; agy) DO_AGY=0 ;; opencode) DO_OPENCODE=0 ;; esac
+    done
+    echo "Skipping: ${EXISTING[*]}"
+    [ $((DO_CLAUDE + DO_CODEX + DO_AGY + DO_OPENCODE)) -gt 0 ] || { echo "Nothing left to install."; exit 0; }
+  fi
+fi
 
 pick() { [ "$1" = 1 ] && echo yes || echo -; }
 echo

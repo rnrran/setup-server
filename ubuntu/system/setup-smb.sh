@@ -32,6 +32,8 @@ OPTIONS
   --edit NAME         Load the existing configuration of share NAME and OVERWRITE it (other options override old values)
   --remove NAME       Remove share NAME from the configuration (data is NOT deleted)
   --status            Show shares, Samba users, and active ports
+  --update            If Samba is already installed, go on to add/update a share without asking
+  --skip-installed    If Samba is already installed, show the current setup and do nothing
 
 EXAMPLES
   ./setup-smb.sh
@@ -59,7 +61,7 @@ EOF
 
 ORIG_ARGS=("$@")
 SHARE_PATH=""; SHARE_NAME=""; USERS=(); ACCESS="public"; RO=0; FIXPERMS=0
-REPLACE=0; NO_TUI=0; DRY=0; YES=0; REMOVE=""; STATUS=0; LIST=0; EDIT=""
+EXIST_MODE=""; REPLACE=0; NO_TUI=0; DRY=0; YES=0; REMOVE=""; STATUS=0; LIST=0; EDIT=""
 RO_SET=0; ACCESS_SET=0; PATH_FROM_EDIT=0; USERS_FROM_EDIT=0
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -78,6 +80,8 @@ while [ $# -gt 0 ]; do
     --remove) shift; REMOVE="${1:?--remove needs a share name}" ;;
     --status) STATUS=1 ;;
     --list) LIST=1 ;;
+    --update) EXIST_MODE=update ;;
+    --skip-installed) EXIST_MODE=skip ;;
     --edit) shift; EDIT="${1:?--edit needs a share name}" ;;
     *) echo "Unknown option: $1"; echo; usage; exit 1 ;;
   esac
@@ -99,6 +103,20 @@ fi
 say()  { printf '\033[1;32m==> %s\033[0m\n' "$*"; }
 warn() { printf '\033[1;33m!!  %s\033[0m\n' "$*"; }
 die()  { printf '\033[1;31mERR %s\033[0m\n' "$*" >&2; exit 1; }
+
+# Already installed? EXIST_MODE comes from --update / --skip-installed.
+decide_existing() {  # decide_existing NAME  -> returns to update, or exits 0 when skipping
+  local name="$1" a
+  case "${EXIST_MODE:-}" in
+    skip) echo "Skipped: $name is already installed (--skip-installed)."; exit 0 ;;
+    update) return 0 ;;
+  esac
+  if [ "$DRY" = 1 ]; then echo "(dry-run) $name is already installed; a real run asks: skip or update."; return 0; fi
+  if [ "$YES" = 1 ]; then echo "$name is already installed: updating (-y)."; return 0; fi
+  [ -t 0 ] || return 0
+  read -rp "$name is already installed. [S]kip or [U]pdate? [S/u] " a
+  case "${a:-s}" in u|U|update|UPDATE) return 0 ;; *) echo "Skipped."; exit 0 ;; esac
+}
 
 CONF="${SMB_CONF:-/etc/samba/smb.conf}"
 GLOBAL_BEGIN="# BEGIN managed-global (setup-smb.sh)"; GLOBAL_END="# END managed-global"
@@ -200,6 +218,20 @@ remove_share() {
 
 if [ "$LIST" = 1 ]; then list_shares; exit 0; fi
 if [ -n "$REMOVE" ]; then remove_share "$REMOVE"; exit 0; fi
+
+# ---------------------------------------------------------------- already installed?
+if command -v smbd >/dev/null 2>&1 && [ -z "$EDIT" ]; then
+  # a given --path/--name means the user is adding a share on purpose
+  if [ -n "$SHARE_PATH" ] || [ -n "$SHARE_NAME" ]; then EXIST_MODE="${EXIST_MODE:-update}"; fi
+  say "Samba is already installed (current setup)"
+  echo "  version : $(smbd --version 2>/dev/null | head -n1)"
+  echo "  service : $(systemctl is-active smbd 2>/dev/null || true)"
+  echo "  port 445: $(ss -ltn 2>/dev/null | grep -qE ':445\b' && echo listening || echo 'not listening')"
+  echo
+  list_shares || true
+  echo
+  decide_existing "Samba"
+fi
 
 # ================================================================ TUI
 TUI=0; MENU_SEL=0

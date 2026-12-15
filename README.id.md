@@ -63,6 +63,14 @@ Bila satu setup gagal, Anda ditanya mau lanjut atau berhenti (dilewati dengan `-
 
 "Root: tidak" berarti skrip naik ke `sudo` sendiri bila perlu.
 
+## Sudah terpasang?
+
+`orca`, `smb`, `monitoring`, dan `agents` mengecek apakah software sudah ada di mesin. Kalau sudah, script menampilkan setup saat ini (versi, status service, port, share) lalu bertanya `[S]kip atau [U]pdate?` (default: skip).
+
+- `--update` langsung update tanpa bertanya; `--skip-installed` hanya menampilkan setup saat ini dan tidak mengubah apa pun.
+- `-y` berarti update (sama seperti sebelumnya), dan opsi instalasi seperti `--path`, `--bind`, atau `--orca-version` juga berarti update.
+- Untuk `agents`, hanya komponen yang sudah terpasang yang dilewati; yang belum ada tetap dipasang.
+
 ## Struktur proyek
 
 ```

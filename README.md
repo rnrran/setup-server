@@ -63,6 +63,14 @@ If one setup fails you are asked whether to continue (skipped with `-y`).
 
 "Root: no" means the script escalates with `sudo` by itself when needed.
 
+## Already installed?
+
+`orca`, `smb`, `monitoring` and `agents` check whether the software is already on the machine. If it is, they print the current setup (version, service status, ports, shares) and ask `[S]kip or [U]pdate?` (default: skip).
+
+- `--update` updates without asking; `--skip-installed` shows the current setup and does nothing.
+- `-y` updates (same as before), and passing install options such as `--path`, `--bind` or `--orca-version` also means update.
+- For `agents`, only the components already installed are skipped; missing ones are still installed.
+
 ## Project structure
 
 ```
