@@ -55,7 +55,8 @@ If one setup fails you are asked whether to continue (skipped with `-y`).
 | `github-ssh` | `ubuntu/dev/github-ssh-setup.sh` | no | Create an ed25519 SSH key and link it to GitHub |
 | `dev-stack` | `ubuntu/dev/dev-stack-setup.sh` | no | Docker, Nginx, PHP, Composer, Node (Laravel and Node.js projects) |
 | `conda` | `ubuntu/dev/install-conda.sh` | yes | System-wide Miniconda for all users |
-| `agents` | `ubuntu/dev/install-agents.sh` | no | Claude Code, Codex CLI, Antigravity CLI, OpenCode, Orca server |
+| `agents` | `ubuntu/dev/install-agents.sh` | no | Claude Code, Codex CLI, Antigravity CLI, OpenCode |
+| `orca` | `ubuntu/dev/install-orca.sh` | no | Orca server (systemd, Tailscale); run after `agents` |
 | `skills` | `ubuntu/dev/install-skills.sh` | no | Global Claude Code skills (find-skills, conventional-commit, frontend-slides) |
 | `monitoring` | `ubuntu/monitoring/setup-monitoring.sh` | yes | Netdata dashboard for CPU, RAM, disk, network, and per-user/process use. Listens on the Tailscale IP and localhost only |
 

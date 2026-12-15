@@ -20,7 +20,7 @@ OPTIONS
   --path DIR          Folder to share (created if it does not exist)
   --name NAME         Share name in Finder (letters/digits/_-, max 32)
   --user NAME         Linux user allowed to access (can be repeated). Must already exist.
-  --access MODE       tailscale (default) | lan | both
+  --access MODE       public (default: anyone can reach port 445, login required) | tailscale | lan | both
   --read-only         Read-only share
   --fix-perms         Apply group/permissions RECURSIVELY to the folder contents (default: top folder only)
   --replace-config    Allow replacing an smb.conf that already has other shares (backed up)
@@ -42,9 +42,10 @@ EXAMPLES
   ./setup-smb.sh --remove Data
 
 SECURITY (defaults)
-  - Access is limited to the Tailscale range (hosts allow); if ufw is active, port 445 is only opened
-    on tailscale0. Note: with Tailscale, Samba listens on all addresses (wildcard)
-    because Samba does not reliably bind to tailscale0; MAKE SURE ufw/firewall is active.
+  - Default (--access public): port 445 is reachable from the internet; only the Samba login
+    protects the share. Use a strong Samba password, and enable ufw (ufw allow OpenSSH && ufw allow 445/tcp).
+  - Other modes: tailscale/lan limit access with hosts allow (and ufw if active). With Tailscale,
+    Samba listens on all addresses (wildcard) because it does not reliably bind to tailscale0.
   - No guest/anonymous access; SMB3 minimum; SMB encryption requested when the client supports it
   - NetBIOS and printers are disabled
   - The root account is NOT shared over SMB (SMB logins use regular users)
@@ -57,7 +58,7 @@ EOF
 }
 
 ORIG_ARGS=("$@")
-SHARE_PATH=""; SHARE_NAME=""; USERS=(); ACCESS="tailscale"; RO=0; FIXPERMS=0
+SHARE_PATH=""; SHARE_NAME=""; USERS=(); ACCESS="public"; RO=0; FIXPERMS=0
 REPLACE=0; NO_TUI=0; DRY=0; YES=0; REMOVE=""; STATUS=0; LIST=0; EDIT=""
 RO_SET=0; ACCESS_SET=0; PATH_FROM_EDIT=0; USERS_FROM_EDIT=0
 while [ $# -gt 0 ]; do
@@ -83,7 +84,7 @@ while [ $# -gt 0 ]; do
   shift
 done
 
-case "$ACCESS" in tailscale|lan|both) ;; *) echo "--access must be tailscale|lan|both"; exit 1 ;; esac
+case "$ACCESS" in public|tailscale|lan|both) ;; *) echo "--access must be public|tailscale|lan|both"; exit 1 ;; esac
 if [ -n "$SHARE_NAME" ] && ! [[ "$SHARE_NAME" =~ ^[A-Za-z0-9_-]{1,32}$ ]]; then echo "--name allows only letters/digits/_- (max 32)"; exit 1; fi
 if [ -n "$REMOVE" ] && ! [[ "$REMOVE" =~ ^[A-Za-z0-9_-]{1,32}$ ]]; then echo "Invalid share name"; exit 1; fi
 if [ -n "$EDIT" ] && ! [[ "$EDIT" =~ ^[A-Za-z0-9_-]{1,32}$ ]]; then echo "Invalid share name (--edit)"; exit 1; fi
@@ -154,7 +155,8 @@ if h:
     t = h.group(1).split()
     ts = any(x.startswith(("100.64.", "fd7a:")) for x in t)
     lan = any(not x.startswith(("100.64.", "fd7a:")) and x not in ("127.0.0.1", "::1") for x in t)
-    print("both" if ts and lan else "tailscale" if ts else "lan" if lan else "")
+    if "0.0.0.0/0" in t: print("public")
+    else: print("both" if ts and lan else "tailscale" if ts else "lan" if lan else "")
 PY
 }
 
@@ -363,12 +365,13 @@ done
 
 # ---------------------------------------------------------------- 4. Access + mode
 if [ "$TUI" = 1 ]; then
-  def_acc=0; case "$ACCESS" in lan) def_acc=1 ;; both) def_acc=2 ;; esac
+  def_acc=0; case "$ACCESS" in tailscale) def_acc=1 ;; lan) def_acc=2 ;; both) def_acc=3 ;; esac
   menu "4/5  Who may reach this share? (applies to ALL shares)" "$def_acc" \
-    "Tailscale only (recommended; restricted by hosts allow, enable ufw as a second layer)" \
+    "Anyone on the internet (default; login with a Samba password required, SMB3 + encryption)" \
+    "Tailscale only (restricted by hosts allow, enable ufw as a second layer)" \
     "Local network (LAN) only" \
     "Tailscale and LAN" || { echo "Cancelled."; exit 1; }
-  case "$MENU_SEL" in 0) ACCESS=tailscale ;; 1) ACCESS=lan ;; 2) ACCESS=both ;; esac
+  case "$MENU_SEL" in 0) ACCESS=public ;; 1) ACCESS=tailscale ;; 2) ACCESS=lan ;; 3) ACCESS=both ;; esac
   if [ "$RO_SET" = 0 ]; then
     menu "     Share mode" "$RO" "Read and write" "Read-only" || { echo "Cancelled."; exit 1; }
     RO=$MENU_SEL
@@ -388,6 +391,11 @@ PY
 fi
 
 IFACES="lo"; ALLOW="127.0.0.1"; BIND=yes
+if [ "$ACCESS" = public ]; then
+  # no network restriction: listen on all addresses; only the Samba login protects the share
+  BIND=no
+  ALLOW="$ALLOW 0.0.0.0/0 ::/0"
+fi
 if [ "$ACCESS" = tailscale ] || [ "$ACCESS" = both ]; then
   # Samba often will NOT listen on tailscale0 (point-to-point /32 interface) when
   # selected via 'interfaces'. So when Tailscale is used: listen on all addresses (wildcard)
@@ -546,17 +554,19 @@ systemctl is-active --quiet smbd || { journalctl -u smbd -n 20 --no-pager; die "
 # Firewall: only if ufw is already active (it is not enabled here, to avoid locking out SSH)
 if command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q "Status: active"; then
   say "ufw is active: opening port 445 according to the access setting"
+  if [ "$ACCESS" = public ]; then ufw allow 445/tcp >/dev/null; fi
   if [ "$ACCESS" = tailscale ] || [ "$ACCESS" = both ]; then ufw allow in on tailscale0 to any port 445 proto tcp >/dev/null; fi
   if [ "$ACCESS" = lan ] || [ "$ACCESS" = both ]; then ufw allow in on "$LAN_IF" from "$LAN_CIDR" to any port 445 proto tcp >/dev/null; fi
 else
   warn "ufw is not active; no firewall rule was changed. The only restriction is 'hosts allow' in Samba."
   if [ "$BIND" = no ]; then
     warn "Port 445 listens on all interfaces. Enabling ufw is recommended (CAREFUL not to lock out SSH):"
-    warn "  ufw allow OpenSSH && ufw allow in on tailscale0 to any port 445 proto tcp && ufw enable"
+    if [ "$ACCESS" = public ]; then warn "  ufw allow OpenSSH && ufw allow 445/tcp && ufw enable"
+    else warn "  ufw allow OpenSSH && ufw allow in on tailscale0 to any port 445 proto tcp && ufw enable"; fi
   fi
 fi
 
-if [ "$ACCESS" != lan ] && ! ip link show tailscale0 >/dev/null 2>&1; then
+if { [ "$ACCESS" = tailscale ] || [ "$ACCESS" = both ]; } && ! ip link show tailscale0 >/dev/null 2>&1; then
   warn "Interface tailscale0 does not exist yet. Install/enable Tailscale (tailscale up), then: sudo systemctl restart smbd"
 fi
 
@@ -568,7 +578,8 @@ if [ "$ACCESS" != lan ] && [ -n "$TS_IP" ]; then
     warn "smbd is NOT listening on $TS_IP. Run: ss -ltn | grep :445 ; testparm -s | grep -E 'interfaces|bind'"
   fi
 fi
-HOST_SHOW="${TS_IP:-$(hostname)}"
+PUB_IP=""; [ "$ACCESS" != public ] || PUB_IP=$(ip -4 -o addr show dev "$LAN_IF" scope global 2>/dev/null | awk '{print $4; exit}' | cut -d/ -f1)
+HOST_SHOW="${PUB_IP:-${TS_IP:-$(hostname)}}"
 say "Done"
 cat <<EOF
 
