@@ -31,6 +31,8 @@ FEATURES (pick in the checklist, or with --features LIST)
   tools      ripgrep (rg), fd, bat: fast file search/viewing tools (fd and bat aliases provided)
   picker     tmux: Ctrl-b f = window picker with fzf; 'ag pick' and 'ag new' (choose agent + project from a menu)
   zshlogin   Make zsh the login shell (bash remains usable)
+  vim        Vim with sensible defaults: case-insensitive search (smartcase), line numbers,
+             syntax, persistent undo, 4-space indent (~/.vimrc, ~/.vim/undo)
   All are enabled by default.
 
 OPTIONS
@@ -61,7 +63,7 @@ EOF
 
 ORIG_ARGS=("$@")
 TARGET=""; TARGET_SET=0; KEEP_SHELL=0; DRY=0; YES=0; MAC=0; NO_TUI=0; FEATURES=""
-F_FZF=1; F_CASE=1; F_SUGGEST=1; F_HIGHLIGHT=1; F_ZOXIDE=1; F_TOOLS=1; F_PICKER=1; F_ZSHLOGIN=1
+F_FZF=1; F_CASE=1; F_SUGGEST=1; F_HIGHLIGHT=1; F_ZOXIDE=1; F_TOOLS=1; F_PICKER=1; F_ZSHLOGIN=1; F_VIM=1
 while [ $# -gt 0 ]; do
   case "$1" in
     -h|--help) usage; exit 0 ;;
@@ -79,13 +81,14 @@ done
 [ -z "$TARGET" ] || [[ "$TARGET" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]] || { echo "Invalid user name: $TARGET"; exit 1; }
 FEATURES_GIVEN=0
 if [ -n "$FEATURES" ]; then
-  FEATURES_GIVEN=1; F_FZF=0; F_CASE=0; F_SUGGEST=0; F_HIGHLIGHT=0; F_ZOXIDE=0; F_TOOLS=0; F_PICKER=0; F_ZSHLOGIN=0
+  FEATURES_GIVEN=1; F_FZF=0; F_CASE=0; F_SUGGEST=0; F_HIGHLIGHT=0; F_ZOXIDE=0; F_TOOLS=0; F_PICKER=0; F_ZSHLOGIN=0; F_VIM=0
   IFS=, read -ra _f <<<"$FEATURES"
   for c in "${_f[@]}"; do
     case "$c" in
       fzf) F_FZF=1 ;; case) F_CASE=1 ;; suggest) F_SUGGEST=1 ;; highlight) F_HIGHLIGHT=1 ;;
       zoxide) F_ZOXIDE=1 ;; tools) F_TOOLS=1 ;; picker) F_PICKER=1 ;; zshlogin) F_ZSHLOGIN=1 ;;
-      *) echo "Unknown feature: $c (fzf|case|suggest|highlight|zoxide|tools|picker|zshlogin)"; exit 1 ;;
+      vim) F_VIM=1 ;;
+      *) echo "Unknown feature: $c (fzf|case|suggest|highlight|zoxide|tools|picker|zshlogin|vim)"; exit 1 ;;
     esac
   done
 fi
@@ -186,11 +189,12 @@ if [ "$TUI" = 1 ]; then
            "zoxide       'z name' jumps to frequently visited directories"
            "tools        ripgrep (rg), fd, bat"
            "picker       Ctrl-b f tmux window picker; 'ag new' and 'ag pick' via menu"
-           "zshlogin     make zsh the login shell")
-  C_ON=("$F_FZF" "$F_CASE" "$F_SUGGEST" "$F_HIGHLIGHT" "$F_ZOXIDE" "$F_TOOLS" "$F_PICKER" "$F_ZSHLOGIN")
+           "zshlogin     make zsh the login shell"
+           "vim          vim with defaults: ignorecase/smartcase search, line numbers, undo files")
+  C_ON=("$F_FZF" "$F_CASE" "$F_SUGGEST" "$F_HIGHLIGHT" "$F_ZOXIDE" "$F_TOOLS" "$F_PICKER" "$F_ZSHLOGIN" "$F_VIM")
   checklist "Choose the terminal features for '$TARGET'" || { echo "Cancelled."; exit 1; }
   F_FZF=${C_ON[0]}; F_CASE=${C_ON[1]}; F_SUGGEST=${C_ON[2]}; F_HIGHLIGHT=${C_ON[3]}
-  F_ZOXIDE=${C_ON[4]}; F_TOOLS=${C_ON[5]}; F_PICKER=${C_ON[6]}; F_ZSHLOGIN=${C_ON[7]}
+  F_ZOXIDE=${C_ON[4]}; F_TOOLS=${C_ON[5]}; F_PICKER=${C_ON[6]}; F_ZSHLOGIN=${C_ON[7]}; F_VIM=${C_ON[8]}
 fi
 # features that depend on fzf
 if [ "$F_PICKER" = 1 ] && [ "$F_FZF" = 0 ]; then warn "picker needs fzf: fzf will be installed too."; F_FZF=1; fi
@@ -200,7 +204,7 @@ yn() { [ "$1" = 1 ] && echo yes || echo -; }
 echo
 echo "Target user : $TARGET ($THOME)"
 echo "Base        : zsh, tmux, git, curl; ~/.tmux.conf, ~/.zshrc, ~/.zshenv, ~/.local/bin/ag"
-echo "Features    : fzf=$(yn $F_FZF) case=$(yn $F_CASE) suggest=$(yn $F_SUGGEST) highlight=$(yn $F_HIGHLIGHT) zoxide=$(yn $F_ZOXIDE) tools=$(yn $F_TOOLS) picker=$(yn $F_PICKER)"
+echo "Features    : fzf=$(yn $F_FZF) case=$(yn $F_CASE) suggest=$(yn $F_SUGGEST) highlight=$(yn $F_HIGHLIGHT) zoxide=$(yn $F_ZOXIDE) tools=$(yn $F_TOOLS) picker=$(yn $F_PICKER) vim=$(yn $F_VIM)"
 echo "Login shell : $([ "$KEEP_SHELL" = 1 ] && echo 'unchanged' || echo 'zsh')"
 if [ "$YES" = 0 ] && [ "$DRY" = 0 ]; then
   [ -t 0 ] || die "Non-interactive mode requires --yes."
@@ -229,6 +233,7 @@ opt_pkgs=()
 [ "$F_HIGHLIGHT" = 1 ] && opt_pkgs+=(zsh-syntax-highlighting)
 [ "$F_ZOXIDE" = 1 ] && opt_pkgs+=(zoxide)
 [ "$F_TOOLS" = 1 ] && opt_pkgs+=(ripgrep fd-find bat)
+[ "$F_VIM" = 1 ] && opt_pkgs+=(vim)
 if [ "${#opt_pkgs[@]}" -gt 0 ]; then
   say "Feature packages: ${opt_pkgs[*]}"
   if [ "$DRY" = 1 ]; then echo "    [dry-run] apt-get install -y (one by one) ${opt_pkgs[*]}"
@@ -315,6 +320,51 @@ say "~/.zshenv (PATH for 'ssh host command')"
 put_block "$THOME/.zshenv" zshenv <<'EOF'
 case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$PATH" ;; esac
 EOF
+
+if [ "$F_VIM" = 1 ]; then
+  say "~/.vimrc (vim defaults)"
+  put_block "$THOME/.vimrc" vimrc <<'EOF'
+set nocompatible
+" search: case-insensitive, but case-sensitive when the pattern has an uppercase letter
+set ignorecase
+set smartcase
+set incsearch
+set hlsearch
+" display
+syntax on
+filetype plugin indent on
+set number
+set ruler
+set showcmd
+set showmatch
+set laststatus=2
+set scrolloff=5
+set wildmenu
+set wildignorecase
+set wildignore+=*.o,*.pyc,*.class,*/node_modules/*,*/.git/*,*/vendor/*
+" editing: spaces, 4-wide indent, keep the same indent on new lines
+set expandtab
+set tabstop=4
+set shiftwidth=4
+set softtabstop=4
+set autoindent
+set backspace=indent,eol,start
+set encoding=utf-8
+set splitbelow
+set splitright
+set mouse=a
+" files: undo survives closing the file; no backup files next to your code
+set history=1000
+set undofile
+set undodir=~/.vim/undo//
+set nobackup
+" reopen files at the last cursor position
+autocmd BufReadPost * if line("'\"") >= 1 && line("'\"") <= line("$") | exe "normal! g'\"" | endif
+EOF
+  if [ "$DRY" = 0 ]; then
+    mkdir -p "$THOME/.vim/undo" && chown -R "$TARGET:" "$THOME/.vim"
+  else echo "    [dry-run] mkdir $THOME/.vim/undo"; fi
+fi
 
 say "~/.zshrc"
 ZRC="$(cat <<'EOF'
@@ -444,7 +494,7 @@ fi
 
 # ownership of files written by root
 if [ "$DRY" = 0 ]; then
-  for f in .tmux.conf .zshrc .zshenv .tmux.conf.bak-setup-terminal .zshrc.bak-setup-terminal .zshenv.bak-setup-terminal; do
+  for f in .tmux.conf .zshrc .zshenv .vimrc .tmux.conf.bak-setup-terminal .zshrc.bak-setup-terminal .zshenv.bak-setup-terminal .vimrc.bak-setup-terminal; do
     [ -e "$THOME/$f" ] && chown "$TARGET:" "$THOME/$f" || true
   done
 fi
