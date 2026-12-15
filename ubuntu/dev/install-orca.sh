@@ -108,7 +108,8 @@ echo "Target user : $TARGET ($THOME)"
 echo "Orca        : ${ORCA_VERSION:-latest}, port $ORCA_PORT, pairing address $(addr_default)"
 if [ -z "$ORCA_ADDR" ] && [ -z "$(ts_ip)" ]; then
   # Orca is reached over Tailscale (the Mac and this server stay on the same private network)
-  msg="Tailscale is not up on this server. Install and log in first: curl -fsSL https://tailscale.com/install.sh | sh && sudo tailscale up (or pass --orca-address)"
+  if command -v tailscale >/dev/null 2>&1; then msg="Tailscale is installed but not logged in. Run: sudo tailscale up (or pass --orca-address)"
+  else msg="Tailscale is not installed. Run first: ./setup.sh tailscale  (or: curl -fsSL https://tailscale.com/install.sh | sh && sudo tailscale up; or pass --orca-address)"; fi
   if [ "$DRY" = 1 ]; then warn "(dry-run) $msg"; else die "$msg"; fi
 fi
 if [ "$YES" = 0 ] && [ "$DRY" = 0 ]; then

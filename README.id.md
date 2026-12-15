@@ -51,6 +51,7 @@ Bila satu setup gagal, Anda ditanya mau lanjut atau berhenti (dilewati dengan `-
 | `mirror` | `ubuntu/system/fastest-mirror.sh` | tidak | Ukur mirror Ubuntu (default Indonesia, `--region sg` untuk Singapura) lalu pasang yang tercepat (menu memakai `--apply`) |
 | `static-ip` | `ubuntu/system/set-static-ip.sh` | ya | IPv4 statis lewat netplan, dengan rollback otomatis untuk sesi SSH |
 | `terminal` | `ubuntu/system/setup-terminal.sh` | tidak | zsh, tmux, dan helper sesi agent `ag` (cocok dengan iTerm2 `tmux -CC`) |
+| `tailscale` | `ubuntu/system/install-tailscale.sh` | tidak | Pasang Tailscale (installer resmi) dan gabung ke tailnet; `orca`, `monitoring`, dan `smb` lewat Tailscale menolak jalan tanpa ini |
 | `smb` | `ubuntu/system/setup-smb.sh` | tidak | Bagikan folder/disk ke Mac lewat Samba, bawaannya dibatasi ke Tailscale |
 | `github-ssh` | `ubuntu/dev/github-ssh-setup.sh` | tidak | Buat key SSH ed25519 dan tautkan ke GitHub |
 | `dev-stack` | `ubuntu/dev/dev-stack-setup.sh` | tidak | Docker, Nginx, PHP, Composer, Node (proyek Laravel dan Node.js) |
@@ -74,6 +75,7 @@ setup-server/
 │   │   ├── fastest-mirror.sh     id: mirror
 │   │   ├── set-static-ip.sh      id: static-ip
 │   │   ├── setup-terminal.sh     id: terminal
+│   │   ├── install-tailscale.sh  id: tailscale
 │   │   └── setup-smb.sh          id: smb
 │   ├── dev/                      perkakas pengembangan
 │   │   ├── github-ssh-setup.sh   id: github-ssh

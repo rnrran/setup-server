@@ -51,6 +51,7 @@ If one setup fails you are asked whether to continue (skipped with `-y`).
 | `mirror` | `ubuntu/system/fastest-mirror.sh` | no | Measure Ubuntu mirrors (Indonesia by default, `--region sg` for Singapore) and install the fastest (menu runs it with `--apply`) |
 | `static-ip` | `ubuntu/system/set-static-ip.sh` | yes | Static IPv4 via netplan, with automatic rollback for SSH sessions |
 | `terminal` | `ubuntu/system/setup-terminal.sh` | no | zsh, tmux, and the `ag` agent session helper (iTerm2 `tmux -CC` friendly) |
+| `tailscale` | `ubuntu/system/install-tailscale.sh` | no | Install Tailscale (official installer) and join the tailnet; `orca`, `monitoring` and `smb` over Tailscale refuse to run without it |
 | `smb` | `ubuntu/system/setup-smb.sh` | no | Share folders/disks to a Mac over Samba, restricted to Tailscale by default |
 | `github-ssh` | `ubuntu/dev/github-ssh-setup.sh` | no | Create an ed25519 SSH key and link it to GitHub |
 | `dev-stack` | `ubuntu/dev/dev-stack-setup.sh` | no | Docker, Nginx, PHP, Composer, Node (Laravel and Node.js projects) |
@@ -74,6 +75,7 @@ setup-server/
 │   │   ├── fastest-mirror.sh     id: mirror
 │   │   ├── set-static-ip.sh      id: static-ip
 │   │   ├── setup-terminal.sh     id: terminal
+│   │   ├── install-tailscale.sh  id: tailscale
 │   │   └── setup-smb.sh          id: smb
 │   ├── dev/                      development tooling
 │   │   ├── github-ssh-setup.sh   id: github-ssh

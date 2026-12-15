@@ -11,6 +11,7 @@ TASKS=(
   "mirror|system/fastest-mirror.sh|0|--apply|Fastest apt mirror, Indonesia by default; for Singapore run: ./setup.sh mirror --region sg --apply"
   "static-ip|system/set-static-ip.sh|1||Static IP via netplan (interactive menu)"
   "terminal|system/setup-terminal.sh|0||zsh + tmux + agent session helper (ag)"
+  "tailscale|system/install-tailscale.sh|0||Tailscale: install and join the tailnet (needed by orca, monitoring and smb over Tailscale)"
   "smb|system/setup-smb.sh|0||Samba: share folders/disks to a Mac (public by default, login required; Tailscale optional)"
   "github-ssh|dev/github-ssh-setup.sh|0||ed25519 SSH key for GitHub"
   "dev-stack|dev/dev-stack-setup.sh|0||Docker, Nginx, PHP, Composer, Node (Laravel/Node.js)"

@@ -459,6 +459,14 @@ SHARE_TXT="$(SH_BEGIN "$SHARE_NAME")
    directory mask = 2775$([ "$NOPOSIX" = 1 ] && printf '\n   force user = %s' "$FIRST_USER" || true)
 $(SH_END "$SHARE_NAME")"
 
+# Tailscale access needs Tailscale up on this machine
+if [ "$ACCESS" = tailscale ] || [ "$ACCESS" = both ]; then
+  if ! { command -v tailscale >/dev/null 2>&1 && [ -n "$(tailscale ip -4 2>/dev/null | head -n1 || true)" ]; }; then
+    msg="Access '$ACCESS' needs Tailscale, but it is not installed or not logged in. Run: ./setup.sh tailscale  (or use --access public|lan)"
+    if [ "$DRY" = 1 ]; then warn "(dry-run) $msg"; else die "$msg"; fi
+  fi
+fi
+
 # Summary
 EXIST_NAMES=$(shares_tsv | cut -d$'\x1f' -f1 || true)
 OTHERS=$(grep -vxF "$SHARE_NAME" <<<"$EXIST_NAMES" | paste -sd' ' - || true)

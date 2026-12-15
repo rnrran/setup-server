@@ -116,9 +116,12 @@ resolve_bind() {
     valid_ipv4 "$BIND" || die "invalid --bind address: $BIND"
     return
   fi
-  BIND="$(tailscale ip -4 2>/dev/null | head -n1 || true)"
+  BIND="$(command -v tailscale >/dev/null 2>&1 && tailscale ip -4 2>/dev/null | head -n1 || true)"
   if [ -z "$BIND" ]; then
-    warn "no Tailscale IPv4 address found; the dashboard will listen on 127.0.0.1 only"
+    local msg
+    if command -v tailscale >/dev/null 2>&1; then msg="Tailscale is installed but not logged in. Run: sudo tailscale up (or pass --bind ADDR)"
+    else msg="Tailscale is not installed. Run first: ./setup.sh tailscale  (or pass --bind ADDR)"; fi
+    if [ "$DRY" = 1 ]; then warn "(dry-run) $msg"; else die "$msg"; fi
   fi
 }
 
