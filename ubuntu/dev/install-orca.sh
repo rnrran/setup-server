@@ -38,6 +38,8 @@ EXAMPLES
   ./install-orca.sh --status
 
 NOTES
+  - Orca runs as a systemd user service of the target user (starts at boot, no login needed). Run orca-ide as that
+    user, or use --pair-only from root: plain 'orca-ide' as root looks in /root/.config/orca and finds nothing.
   - Orca runs the agents on the server, so install them first (./setup.sh agents).
   - If Orca is already installed, the current setup is shown and you choose skip or update (-y updates).
   - Running again = updating (/opt/orca-server is replaced and the service is reinstalled).
@@ -125,6 +127,14 @@ make_pair() {  # make_pair [--mobile] -> prints the pairing link; retries while 
   return 1
 }
 
+autostart_report() {  # autostart_report -> shows whether Orca starts at boot (systemd user service + linger)
+  local en lg
+  en="$(runuser -u "$TARGET" -- env HOME="$THOME" XDG_RUNTIME_DIR="/run/user/$TUID" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$TUID/bus" systemctl --user is-enabled orca-serve.service 2>&1 | head -n1 || true)"
+  lg="$(loginctl show-user "$TARGET" -p Linger --value 2>/dev/null || true)"
+  echo "  auto-start at boot : ${en:-unknown} (service orca-serve.service, user $TARGET)"
+  echo "  runs without login : $([ "$lg" = yes ] && echo 'yes (linger on)' || echo "NO (linger off; fix: sudo loginctl enable-linger $TARGET)")"
+}
+
 # ---------------------------------------------------------------- status
 if [ "$STATUS" = 1 ]; then
   if [ -x /opt/orca-server/bin/orca-ide ]; then
@@ -133,6 +143,7 @@ if [ "$STATUS" = 1 ]; then
     runuser -u "$TARGET" -- env HOME="$THOME" XDG_RUNTIME_DIR="/run/user/$TUID" DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$TUID/bus" \
       /opt/orca-server/bin/orca-ide serve service status 2>&1 || true
     ss -ltnp 2>/dev/null | grep -E ":$ORCA_PORT\b" || echo "(port $ORCA_PORT is not listening)"
+    autostart_report
   else
     printf '%-14s %-34s %s\n' orca-ide "-" "(not installed)"
   fi
@@ -240,11 +251,14 @@ install_orca() {
   local env_u="XDG_RUNTIME_DIR=/run/user/$TUID DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$TUID/bus"
   runuser -u "$TARGET" -- env HOME="$THOME" $env_u /opt/orca-server/bin/orca-ide serve service uninstall >/dev/null 2>&1 || true
   if runuser -u "$TARGET" -- env HOME="$THOME" $env_u /opt/orca-server/bin/orca-ide serve service install --port "$ORCA_PORT" --command /opt/orca-server/bin/orca-ide; then
+    # make sure it starts now and on every boot (user service + linger)
+    runuser -u "$TARGET" -- env HOME="$THOME" $env_u systemctl --user enable --now orca-serve.service >/dev/null 2>&1 || true
     # Orca takes a while to start: wait for the port (up to 60 s) instead of a fixed sleep
     for _ in $(seq 1 60); do ss -ltn 2>/dev/null | grep -qE ":$ORCA_PORT\b" && break; sleep 1; done
     runuser -u "$TARGET" -- env HOME="$THOME" $env_u /opt/orca-server/bin/orca-ide serve service status || true
     if ss -ltn 2>/dev/null | grep -qE ":$ORCA_PORT\b"; then
       echo "Check: Orca is listening on port $ORCA_PORT. OK"
+      autostart_report
     else
       warn "Port $ORCA_PORT is not listening yet. Check: sudo -u $TARGET XDG_RUNTIME_DIR=/run/user/$TUID journalctl --user -n 30 --no-pager"
       warn "or run manually as $TARGET: orca-ide serve --pairing-address $(addr_default)"
