@@ -8,7 +8,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # Order here = execution order when several are selected.
 # Columns: id | script (relative to ubuntu/) | needs root | default menu args | label
 TASKS=(
-  "mirror|system/fastest-mirror.sh|0|--apply|Fastest Indonesian apt mirror (measure, then install)"
+  "mirror|system/fastest-mirror.sh|0|--apply|Fastest apt mirror, Indonesia by default; for Singapore run: ./setup.sh mirror --region sg --apply"
   "static-ip|system/set-static-ip.sh|1||Static IP via netplan (interactive menu)"
   "terminal|system/setup-terminal.sh|0||zsh + tmux + agent session helper (ag)"
   "smb|system/setup-smb.sh|0||Samba: share folders/disks to a Mac (public by default, login required; Tailscale optional)"

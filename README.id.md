@@ -48,7 +48,7 @@ Bila satu setup gagal, Anda ditanya mau lanjut atau berhenti (dilewati dengan `-
 
 | id | Skrip | Root | Keterangan |
 |---|---|---|---|
-| `mirror` | `ubuntu/system/fastest-mirror.sh` | tidak | Ukur mirror Ubuntu Indonesia lalu pasang yang tercepat (menu memakai `--apply`) |
+| `mirror` | `ubuntu/system/fastest-mirror.sh` | tidak | Ukur mirror Ubuntu (default Indonesia, `--region sg` untuk Singapura) lalu pasang yang tercepat (menu memakai `--apply`) |
 | `static-ip` | `ubuntu/system/set-static-ip.sh` | ya | IPv4 statis lewat netplan, dengan rollback otomatis untuk sesi SSH |
 | `terminal` | `ubuntu/system/setup-terminal.sh` | tidak | zsh, tmux, dan helper sesi agent `ag` (cocok dengan iTerm2 `tmux -CC`) |
 | `smb` | `ubuntu/system/setup-smb.sh` | tidak | Bagikan folder/disk ke Mac lewat Samba, bawaannya dibatasi ke Tailscale |

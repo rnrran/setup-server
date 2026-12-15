@@ -48,7 +48,7 @@ If one setup fails you are asked whether to continue (skipped with `-y`).
 
 | id | Script | Root | Description |
 |---|---|---|---|
-| `mirror` | `ubuntu/system/fastest-mirror.sh` | no | Measure Indonesian Ubuntu mirrors and install the fastest (menu runs it with `--apply`) |
+| `mirror` | `ubuntu/system/fastest-mirror.sh` | no | Measure Ubuntu mirrors (Indonesia by default, `--region sg` for Singapore) and install the fastest (menu runs it with `--apply`) |
 | `static-ip` | `ubuntu/system/set-static-ip.sh` | yes | Static IPv4 via netplan, with automatic rollback for SSH sessions |
 | `terminal` | `ubuntu/system/setup-terminal.sh` | no | zsh, tmux, and the `ag` agent session helper (iTerm2 `tmux -CC` friendly) |
 | `smb` | `ubuntu/system/setup-smb.sh` | no | Share folders/disks to a Mac over Samba, restricted to Tailscale by default |
