@@ -154,7 +154,7 @@ if [ -n "$IPCIDR" ] && [[ "$IPCIDR" != */* ]]; then die "--ip must be in CIDR fo
 SYSFS_NET="${SYSFS_NET:-/sys/class/net}"
 TUI=0; TUI_USED=0; MENU_SEL=0; PICK_PREFIX=24
 if [ "$NO_TUI" = 0 ] && [ "$YES" = 0 ] && [ -t 0 ] && [ -t 1 ]; then TUI=1; fi
-cursor_show() { printf '\033[?25h'; }
+cursor_show() { printf '\033[?25h\033[?7h'; }
 trap cursor_show EXIT
 
 # menu "Title" initial_index item...   -> MENU_SEL ; returns 1 if cancelled
@@ -163,7 +163,7 @@ menu() {
   local -a items=("$@"); local n=${#items[@]} i key rest
   if ! [ "$sel" -ge 0 ] 2>/dev/null || [ "$sel" -ge "$n" ]; then sel=0; fi
   printf '\n\033[1m%s\033[0m\n\033[2m(up/down select, Enter confirm, q cancel)\033[0m\n' "$title"
-  printf '\033[?25l'
+  printf '\033[?25l\033[?7l'
   while true; do
     for i in "${!items[@]}"; do
       if [ "$i" -eq "$sel" ]; then printf '\033[2K\033[7m ❯ %s \033[0m\n' "${items[$i]}"
@@ -175,12 +175,12 @@ menu() {
       $'\e[A'|k) sel=$(( (sel - 1 + n) % n )) ;;
       $'\e[B'|j) sel=$(( (sel + 1) % n )) ;;
       '') break ;;
-      q|Q|$'\e') printf '\033[?25h'; return 1 ;;
+      q|Q|$'\e') printf '\033[?25h\033[?7h'; return 1 ;;
       [1-9]) if [ "$key" -le "$n" ]; then sel=$((key - 1)); fi ;;
     esac
     printf '\033[%dA' "$n"
   done
-  printf '\033[?25h'
+  printf '\033[?25h\033[?7h'
   MENU_SEL=$sel
 }
 
@@ -193,7 +193,7 @@ prefix_picker() {
   if ! [ "$p" -ge 8 ] 2>/dev/null || [ "$p" -gt 30 ]; then p=24; fi
   ipi=$(ip2int "$ip")
   printf '\n\033[1mSubnet prefix for %s\033[0m\n\033[2m(left/right or up/down change prefix, Enter ok, q cancel)\033[0m\n' "$ip"
-  printf '\033[?25l'
+  printf '\033[?25l\033[?7l'
   while true; do
     m=$(( (0xFFFFFFFF << (32 - p)) & 0xFFFFFFFF ))
     net=$(( ipi & m )); bc=$(( net | (~m & 0xFFFFFFFF) )); hosts=$(( (1 << (32 - p)) - 2 ))
@@ -205,10 +205,10 @@ prefix_picker() {
       $'\e[C'|$'\e[A'|+|=|l) if [ "$p" -lt 30 ]; then p=$((p + 1)); fi ;;
       $'\e[D'|$'\e[B'|-|_|h) if [ "$p" -gt 8 ]; then p=$((p - 1)); fi ;;
       '') break ;;
-      q|Q|$'\e') printf '\n\033[?25h'; return 1 ;;
+      q|Q|$'\e') printf '\n\033[?25h\033[?7h'; return 1 ;;
     esac
   done
-  printf '\n\033[?25h'
+  printf '\n\033[?25h\033[?7h'
   PICK_PREFIX=$p
 }
 

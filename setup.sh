@@ -121,8 +121,8 @@ checklist() {  # returns 1 if cancelled
   # Draws on the alternate screen and repaints from the top-left each time, so terminal scrolling
   # (mouse wheel, a list taller than the window) cannot leave duplicated lines behind.
   local title="$1" n=${#C_LABEL[@]} sel=0 top=0 i key rest rows vis rc=0
-  printf '\033[?1049h\033[?25l'
-  trap 'printf "\033[?25h\033[?1049l"' EXIT; trap 'exit 130' INT TERM
+  printf '\033[?1049h\033[?25l\033[?7l'
+  trap 'printf "\033[?25h\033[?7h\033[?1049l"' EXIT; trap 'exit 130' INT TERM
   while true; do
     rows=$(tput lines 2>/dev/null || echo 24); vis=$((rows - 4)); [ "$vis" -ge 3 ] || vis=3; [ "$vis" -le "$n" ] || vis=$n
     [ "$sel" -ge "$top" ] || top=$sel
@@ -146,7 +146,7 @@ checklist() {  # returns 1 if cancelled
       q|Q|$'\e') rc=1; break ;;
     esac
   done
-  printf '\033[?25h\033[?1049l'; trap - EXIT INT TERM
+  printf '\033[?25h\033[?7h\033[?1049l'; trap - EXIT INT TERM
   return $rc
 }
 

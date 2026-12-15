@@ -86,7 +86,7 @@ fi
 say()  { printf '\033[1;32m==> %s\033[0m\n' "$*"; }
 warn() { printf '\033[1;33m!!  %s\033[0m\n' "$*"; }
 die()  { printf '\033[1;31mERR %s\033[0m\n' "$*" >&2; exit 1; }
-trap 'printf "\033[?25h"' EXIT
+trap 'printf "\033[?25h\033[?7h"' EXIT
 
 # ---------------------------------------------------------------- target user
 if [ -z "$TARGET" ]; then
@@ -133,16 +133,23 @@ fi
 TUI=0
 if [ "$NO_TUI" = 0 ] && [ "$YES" = 0 ] && [ "$ONLY_GIVEN" = 0 ] && [ -t 0 ] && [ -t 1 ]; then TUI=1; fi
 
-checklist() {  # checklist "Title" ; uses C_LABEL[] and C_ON[] ; returns 1 if cancelled
-  local title="$1" n=${#C_LABEL[@]} sel=0 i key rest
-  printf '\n\033[1m%s\033[0m\n\033[2m(up/down move, space select/deselect, a all, Enter continue, q cancel)\033[0m\n' "$title"
-  printf '\033[?25l'
+checklist() {  # returns 1 if cancelled
+  # Draws on the alternate screen and repaints from the top-left each time, so terminal scrolling
+  # (mouse wheel, a list taller than the window) cannot leave duplicated lines behind.
+  local title="$1" n=${#C_LABEL[@]} sel=0 top=0 i key rest rows vis rc=0
+  printf '\033[?1049h\033[?25l\033[?7l'
+  trap 'printf "\033[?25h\033[?7h\033[?1049l"' EXIT; trap 'exit 130' INT TERM
   while true; do
-    for i in "${!C_LABEL[@]}"; do
+    rows=$(tput lines 2>/dev/null || echo 24); vis=$((rows - 4)); [ "$vis" -ge 3 ] || vis=3; [ "$vis" -le "$n" ] || vis=$n
+    [ "$sel" -ge "$top" ] || top=$sel
+    [ "$sel" -lt $((top + vis)) ] || top=$((sel - vis + 1))
+    printf '\033[H\033[J\033[1m%s\033[0m\n\033[2m(up/down move, space select/deselect, a all, Enter continue, q cancel)\033[0m\n' "$title"
+    for ((i = top; i < top + vis; i++)); do
       local mark="[ ]"; [ "${C_ON[$i]}" = 1 ] && mark="[x]"
-      if [ "$i" -eq "$sel" ]; then printf '\033[2K\033[7m ❯ %s %s \033[0m\n' "$mark" "${C_LABEL[$i]}"
-      else printf '\033[2K    %s %s\n' "$mark" "${C_LABEL[$i]}"; fi
+      if [ "$i" -eq "$sel" ]; then printf '\033[7m ❯ %s %s \033[0m\n' "$mark" "${C_LABEL[$i]}"
+      else printf '    %s %s\n' "$mark" "${C_LABEL[$i]}"; fi
     done
+    [ "$vis" -ge "$n" ] || printf '\033[2m  (%d-%d of %d)\033[0m\n' $((top + 1)) $((top + vis)) "$n"
     IFS= read -rsn1 key || key=q
     if [ "$key" = $'\e' ]; then rest=""; IFS= read -rsn2 -t 0.05 rest || true; key="$key$rest"; fi
     case "$key" in
@@ -152,11 +159,11 @@ checklist() {  # checklist "Title" ; uses C_LABEL[] and C_ON[] ; returns 1 if ca
       a|A) local all=1; for i in "${!C_ON[@]}"; do [ "${C_ON[$i]}" = 1 ] || all=0; done
            for i in "${!C_ON[@]}"; do C_ON[$i]=$((1 - all)); done ;;
       '') break ;;
-      q|Q|$'\e') printf '\033[?25h'; return 1 ;;
+      q|Q|$'\e') rc=1; break ;;
     esac
-    printf '\033[%dA' "$n"
   done
-  printf '\033[?25h'
+  printf '\033[?25h\033[?7h\033[?1049l'; trap - EXIT INT TERM
+  return $rc
 }
 
 if [ "$TUI" = 1 ]; then

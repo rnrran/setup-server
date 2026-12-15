@@ -204,14 +204,14 @@ if [ -n "$REMOVE" ]; then remove_share "$REMOVE"; exit 0; fi
 # ================================================================ TUI
 TUI=0; MENU_SEL=0
 if [ "$NO_TUI" = 0 ] && [ "$YES" = 0 ] && [ -t 0 ] && [ -t 1 ]; then TUI=1; fi
-trap 'printf "\033[?25h"' EXIT
+trap 'printf "\033[?25h\033[?7h"' EXIT
 
 menu() {  # menu "Title" initial_index item... -> MENU_SEL ; returns 1 if cancelled
   local title="$1" sel="$2"; shift 2
   local -a items=("$@"); local n=${#items[@]} i key rest
   if ! [ "$sel" -ge 0 ] 2>/dev/null || [ "$sel" -ge "$n" ]; then sel=0; fi
   printf '\n\033[1m%s\033[0m\n\033[2m(up/down select, Enter confirm, q cancel)\033[0m\n' "$title"
-  printf '\033[?25l'
+  printf '\033[?25l\033[?7l'
   while true; do
     for i in "${!items[@]}"; do
       if [ "$i" -eq "$sel" ]; then printf '\033[2K\033[7m ❯ %s \033[0m\n' "${items[$i]}"
@@ -223,12 +223,12 @@ menu() {  # menu "Title" initial_index item... -> MENU_SEL ; returns 1 if cancel
       $'\e[A'|k) sel=$(( (sel - 1 + n) % n )) ;;
       $'\e[B'|j) sel=$(( (sel + 1) % n )) ;;
       '') break ;;
-      q|Q|$'\e') printf '\033[?25h'; return 1 ;;
+      q|Q|$'\e') printf '\033[?25h\033[?7h'; return 1 ;;
       [1-9]) if [ "$key" -le "$n" ]; then sel=$((key - 1)); fi ;;
     esac
     printf '\033[%dA' "$n"
   done
-  printf '\033[?25h'
+  printf '\033[?25h\033[?7h'
   MENU_SEL=$sel
 }
 
@@ -531,7 +531,7 @@ fi
 
 say "Writing the configuration"
 [ -f "$CONF" ] && cp -p "$CONF" "$CONF.bak.$(date +%F-%H%M%S)"
-TMP=$(mktemp -d); trap 'rm -rf "$TMP"; printf "\033[?25h"' EXIT
+TMP=$(mktemp -d); trap 'rm -rf "$TMP"; printf "\033[?25h\033[?7h"' EXIT
 cp -p "$CONF" "$TMP/new.conf" 2>/dev/null || : > "$TMP/new.conf"
 if ! grep -q "$GLOBAL_BEGIN" "$TMP/new.conf"; then
   # first run: start from a clean config (existing shares are already guarded against above)

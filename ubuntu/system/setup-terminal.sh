@@ -153,32 +153,39 @@ THOME="$(getent passwd "$TARGET" | cut -d: -f6 || true)"; THOME="${THOME:-/home/
 
 TUI=0
 if [ "$NO_TUI" = 0 ] && [ "$YES" = 0 ] && [ "$FEATURES_GIVEN" = 0 ] && [ -t 0 ] && [ -t 1 ]; then TUI=1; fi
-trap 'printf "\033[?25h"' EXIT
+trap 'printf "\033[?25h\033[?7h"' EXIT
 
-checklist() {  # uses C_LABEL[] and C_ON[] ; returns 1 if cancelled
-  local title="$1" n=${#C_LABEL[@]} sel=0 i key rest mark all
-  printf '\n\033[1m%s\033[0m\n\033[2m(up/down move, space select/deselect, a all, Enter continue, q cancel)\033[0m\n' "$title"
-  printf '\033[?25l'
+checklist() {  # returns 1 if cancelled
+  # Draws on the alternate screen and repaints from the top-left each time, so terminal scrolling
+  # (mouse wheel, a list taller than the window) cannot leave duplicated lines behind.
+  local title="$1" n=${#C_LABEL[@]} sel=0 top=0 i key rest rows vis rc=0
+  printf '\033[?1049h\033[?25l\033[?7l'
+  trap 'printf "\033[?25h\033[?7h\033[?1049l"' EXIT; trap 'exit 130' INT TERM
   while true; do
-    for i in "${!C_LABEL[@]}"; do
-      mark="[ ]"; [ "${C_ON[$i]}" = 1 ] && mark="[x]"
-      if [ "$i" -eq "$sel" ]; then printf '\033[2K\033[7m ❯ %s %s \033[0m\n' "$mark" "${C_LABEL[$i]}"
-      else printf '\033[2K    %s %s\n' "$mark" "${C_LABEL[$i]}"; fi
+    rows=$(tput lines 2>/dev/null || echo 24); vis=$((rows - 4)); [ "$vis" -ge 3 ] || vis=3; [ "$vis" -le "$n" ] || vis=$n
+    [ "$sel" -ge "$top" ] || top=$sel
+    [ "$sel" -lt $((top + vis)) ] || top=$((sel - vis + 1))
+    printf '\033[H\033[J\033[1m%s\033[0m\n\033[2m(up/down move, space select/deselect, a all, Enter continue, q cancel)\033[0m\n' "$title"
+    for ((i = top; i < top + vis; i++)); do
+      local mark="[ ]"; [ "${C_ON[$i]}" = 1 ] && mark="[x]"
+      if [ "$i" -eq "$sel" ]; then printf '\033[7m ❯ %s %s \033[0m\n' "$mark" "${C_LABEL[$i]}"
+      else printf '    %s %s\n' "$mark" "${C_LABEL[$i]}"; fi
     done
+    [ "$vis" -ge "$n" ] || printf '\033[2m  (%d-%d of %d)\033[0m\n' $((top + 1)) $((top + vis)) "$n"
     IFS= read -rsn1 key || key=q
     if [ "$key" = $'\e' ]; then rest=""; IFS= read -rsn2 -t 0.05 rest || true; key="$key$rest"; fi
     case "$key" in
       $'\e[A'|k) sel=$(( (sel - 1 + n) % n )) ;;
       $'\e[B'|j) sel=$(( (sel + 1) % n )) ;;
       ' ') if [ "${C_ON[$sel]}" = 1 ]; then C_ON[$sel]=0; else C_ON[$sel]=1; fi ;;
-      a|A) all=1; for i in "${!C_ON[@]}"; do [ "${C_ON[$i]}" = 1 ] || all=0; done
+      a|A) local all=1; for i in "${!C_ON[@]}"; do [ "${C_ON[$i]}" = 1 ] || all=0; done
            for i in "${!C_ON[@]}"; do C_ON[$i]=$((1 - all)); done ;;
       '') break ;;
-      q|Q|$'\e') printf '\033[?25h'; return 1 ;;
+      q|Q|$'\e') rc=1; break ;;
     esac
-    printf '\033[%dA' "$n"
   done
-  printf '\033[?25h'
+  printf '\033[?25h\033[?7h\033[?1049l'; trap 'printf "\033[?25h\033[?7h"' EXIT; trap - INT TERM
+  return $rc
 }
 
 if [ "$TUI" = 1 ]; then
