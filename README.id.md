@@ -55,7 +55,8 @@ Bila satu setup gagal, Anda ditanya mau lanjut atau berhenti (dilewati dengan `-
 | `github-ssh` | `ubuntu/dev/github-ssh-setup.sh` | tidak | Buat key SSH ed25519 dan tautkan ke GitHub |
 | `dev-stack` | `ubuntu/dev/dev-stack-setup.sh` | tidak | Docker, Nginx, PHP, Composer, Node (proyek Laravel dan Node.js) |
 | `conda` | `ubuntu/dev/install-conda.sh` | ya | Miniconda system-wide untuk semua user |
-| `agents` | `ubuntu/dev/install-agents.sh` | tidak | Claude Code, Codex CLI, Antigravity CLI, OpenCode, Orca server |
+| `agents` | `ubuntu/dev/install-agents.sh` | tidak | Claude Code, Codex CLI, Antigravity CLI, OpenCode |
+| `orca` | `ubuntu/dev/install-orca.sh` | tidak | Orca server (systemd, Tailscale); jalankan setelah `agents` |
 | `skills` | `ubuntu/dev/install-skills.sh` | tidak | Skill global Claude Code (find-skills, conventional-commit, frontend-slides) |
 | `monitoring` | `ubuntu/monitoring/setup-monitoring.sh` | ya | Dashboard Netdata untuk CPU, RAM, disk, jaringan, dan pemakaian per user/proses. Hanya listen di IP Tailscale dan localhost |
 
