@@ -177,7 +177,8 @@ install_orca() {
   local env_u="XDG_RUNTIME_DIR=/run/user/$TUID DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$TUID/bus"
   runuser -u "$TARGET" -- env HOME="$THOME" $env_u /opt/orca-server/bin/orca-ide serve service uninstall >/dev/null 2>&1 || true
   if runuser -u "$TARGET" -- env HOME="$THOME" $env_u /opt/orca-server/bin/orca-ide serve service install --port "$ORCA_PORT" --command /opt/orca-server/bin/orca-ide; then
-    sleep 3
+    # Orca takes a while to start: wait for the port (up to 60 s) instead of a fixed sleep
+    for _ in $(seq 1 60); do ss -ltn 2>/dev/null | grep -qE ":$ORCA_PORT\b" && break; sleep 1; done
     runuser -u "$TARGET" -- env HOME="$THOME" $env_u /opt/orca-server/bin/orca-ide serve service status || true
     if ss -ltn 2>/dev/null | grep -qE ":$ORCA_PORT\b"; then
       echo "Check: Orca is listening on port $ORCA_PORT. OK"
@@ -196,7 +197,13 @@ install_orca
 ADDR="$(addr_default)"
 if [ "$PAIR" = 1 ] && [ "$DRY" = 0 ]; then
   say "Orca pairing link (secret: anyone with this link can access the server)"
-  runuser -u "$TARGET" -- env HOME="$THOME" XDG_RUNTIME_DIR="/run/user/$TUID" /opt/orca-server/bin/orca-ide pair --address "$ADDR" || warn "Failed to create the link; try manually (below)."
+  # the runtime metadata can appear a few seconds after the port: retry before giving up
+  paired=0
+  for i in 1 2 3 4 5 6; do
+    if runuser -u "$TARGET" -- env HOME="$THOME" XDG_RUNTIME_DIR="/run/user/$TUID" /opt/orca-server/bin/orca-ide pair --address "$ADDR"; then paired=1; break; fi
+    [ "$i" -lt 6 ] && { echo "  Orca is not ready yet, retrying in 5 s ($i/6)..."; sleep 5; }
+  done
+  [ "$paired" = 1 ] || warn "Failed to create the link; try manually (below)."
 fi
 
 cat <<EOF
