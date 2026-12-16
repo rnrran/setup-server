@@ -2,10 +2,26 @@
 
 English | [Bahasa Indonesia](README.id.md)
 
+[![Ubuntu 26.04 LTS](https://img.shields.io/badge/Ubuntu-26.04%20LTS-E95420?logo=ubuntu&logoColor=white)](https://ubuntu.com)
+[![Tested](https://img.shields.io/badge/tested-Ubuntu%2026.04%20LTS-success)](#compatibility)
+[![macOS](https://img.shields.io/badge/macOS-planned-lightgrey?logo=apple&logoColor=white)](#compatibility)
+[![Shell](https://img.shields.io/badge/shell-bash-4EAA25?logo=gnubash&logoColor=white)](setup.sh)
+[![Tailscale](https://img.shields.io/badge/network-Tailscale-242424?logo=tailscale&logoColor=white)](https://tailscale.com)
+[![License: MIT](https://img.shields.io/github/license/rnrran/setup-server)](LICENSE)
+[![Last commit](https://img.shields.io/github/last-commit/rnrran/setup-server)](https://github.com/rnrran/setup-server/commits/main)
+
 A collection of Ubuntu server setup scripts, run through a single main script.
 
 > Note: everything in the scripts is in English: comments, `--help` text, menus, prompts,
 > and the messages printed while they run. The Indonesian README is `README.id.md`.
+
+## Compatibility
+
+| Platform | Status |
+|---|---|
+| Ubuntu 26.04 LTS (resolute) | Tested |
+| Other Ubuntu releases | Not tested yet |
+| macOS | Planned: a Mac setup will be added to this repository later |
 
 ## Quick start
 

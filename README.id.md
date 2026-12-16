@@ -2,10 +2,26 @@
 
 [English](README.md) | Bahasa Indonesia
 
+[![Ubuntu 26.04 LTS](https://img.shields.io/badge/Ubuntu-26.04%20LTS-E95420?logo=ubuntu&logoColor=white)](https://ubuntu.com)
+[![Tested](https://img.shields.io/badge/tested-Ubuntu%2026.04%20LTS-success)](#kompatibilitas)
+[![macOS](https://img.shields.io/badge/macOS-planned-lightgrey?logo=apple&logoColor=white)](#kompatibilitas)
+[![Shell](https://img.shields.io/badge/shell-bash-4EAA25?logo=gnubash&logoColor=white)](setup.sh)
+[![Tailscale](https://img.shields.io/badge/network-Tailscale-242424?logo=tailscale&logoColor=white)](https://tailscale.com)
+[![License: MIT](https://img.shields.io/github/license/rnrran/setup-server)](LICENSE)
+[![Last commit](https://img.shields.io/github/last-commit/rnrran/setup-server)](https://github.com/rnrran/setup-server/commits/main)
+
 Kumpulan skrip setup server Ubuntu, dijalankan lewat satu skrip utama.
 
 > Catatan: seluruh isi skrip berbahasa Inggris: komentar, teks `--help`, menu, pertanyaan,
 > dan pesan yang dicetak saat berjalan. Dokumen berbahasa Indonesia hanya `README.id.md` ini.
+
+## Kompatibilitas
+
+| Platform | Status |
+|---|---|
+| Ubuntu 26.04 LTS (resolute) | Sudah diuji |
+| Rilis Ubuntu lain | Belum diuji |
+| macOS | Direncanakan: setup untuk Mac akan ditambahkan ke repo ini nanti |
 
 ## Mulai cepat
 
